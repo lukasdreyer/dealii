@@ -385,6 +385,149 @@ namespace VectorTools
                         }
                     }
                 }
+
+          // In 3d, a line on the boundary need not lie on a boundary face of
+          // its cell. Examples are the base lines of a pyramid that touches
+          // the boundary only with an edge, and the lines at a reentrant edge
+          // of the domain on the cell diagonally opposite of the missing
+          // part. The loop over the faces above then does not visit the DoFs
+          // of such a line on this cell. If the neighbors whose boundary faces
+          // contain the line are refined, their DoFs on the line are hanging
+          // nodes constrained by the DoFs of the coarser line on this cell,
+          // which therefore have to get boundary values, too. Otherwise, the
+          // hanging nodes on the boundary remain free.
+          //
+          // The boundary indicators of lines are not kept consistent with the
+          // ones of the faces (e.g., by colorizing or by setting the boundary
+          // indicators of faces), so they cannot be used here. Instead, we
+          // collect for each line the boundary indicators of the boundary
+          // faces of active cells that contain the line or one of its
+          // children, and set the DoFs of the line on this cell from the
+          // function of the smallest of these indicators that is in the
+          // function map. Lines on a boundary face of their own cell and lines
+          // whose DoFs were set by the loop over the faces above are left
+          // alone. This is only done for elements with support points.
+          //
+          // In parallel computations, only the faces of the cells known to
+          // this process (including artificial cells) are taken into account.
+          // As the ghost layer contains all cells that share a vertex with a
+          // locally owned cell, this includes all faces relevant for the
+          // hanging node constraints of the locally owned DoFs.
+          if constexpr (dim == 3)
+            {
+              // for each line on a boundary face with a boundary indicator in
+              // the function map, the smallest such boundary indicator
+              std::map<int, types::boundary_id> line_to_boundary_id;
+              // the lines whose DoFs were set by the loop over the faces above
+              std::set<int> lines_set_above;
+              for (const auto &cell : dof.active_cell_iterators())
+                for (const unsigned int face_no : cell->face_indices())
+                  {
+                    const auto               face        = cell->face(face_no);
+                    const types::boundary_id boundary_id = face->boundary_id();
+                    if (function_map.find(boundary_id) == function_map.end())
+                      continue;
+                    const bool set_above =
+                      !cell->is_artificial() &&
+                      cell->get_fe().n_dofs_per_face(face_no) > 0;
+                    for (const unsigned int j : face->line_indices())
+                      {
+                        const int line_index = face->line(j)->index();
+                        const auto [entry, inserted] =
+                          line_to_boundary_id.emplace(line_index, boundary_id);
+                        if (!inserted)
+                          entry->second = std::min(entry->second, boundary_id);
+                        if (set_above)
+                          lines_set_above.insert(line_index);
+                      }
+                  }
+
+              std::vector<types::global_dof_index> cell_dofs;
+              std::vector<typename DoFHandler<dim, spacedim>::line_iterator>
+                lines;
+              if (!line_to_boundary_id.empty())
+                for (const auto &cell : dof.active_cell_iterators())
+                  if (!cell->is_artificial())
+                    {
+                      const FiniteElement<dim, spacedim> &fe = cell->get_fe();
+                      if (fe.n_dofs_per_line() == 0 || !fe.has_support_points())
+                        continue;
+                      for (const unsigned int l : cell->line_indices())
+                        {
+                          const auto line = cell->line(l);
+                          if (lines_set_above.count(line->index()) > 0)
+                            continue;
+
+                          // find the smallest boundary indicator in the
+                          // function map of the boundary faces containing
+                          // the line or one of its descendants
+                          bool               found       = false;
+                          types::boundary_id boundary_id = 0;
+                          lines.assign(1, line);
+                          while (!lines.empty())
+                            {
+                              const auto current = lines.back();
+                              lines.pop_back();
+                              const auto entry =
+                                line_to_boundary_id.find(current->index());
+                              if (entry != line_to_boundary_id.end() &&
+                                  (!found || entry->second < boundary_id))
+                                {
+                                  boundary_id = entry->second;
+                                  found       = true;
+                                }
+                              if (current->has_children())
+                                for (unsigned int c = 0;
+                                     c < current->n_children();
+                                     ++c)
+                                  lines.push_back(current->child(c));
+                            }
+                          if (!found)
+                            continue;
+
+                          // skip lines on a boundary face of this cell
+                          bool on_boundary_face = false;
+                          for (const unsigned int face_no :
+                               cell->face_indices())
+                            if (cell->face(face_no)->boundary_id() !=
+                                numbers::internal_face_boundary_id)
+                              for (const unsigned int j :
+                                   cell->face(face_no)->line_indices())
+                                if (cell->face(face_no)->line(j)->index() ==
+                                    line->index())
+                                  on_boundary_face = true;
+                          if (on_boundary_face)
+                            continue;
+
+                          const Function<spacedim, number> &function =
+                            *function_map.find(boundary_id)->second;
+                          cell_dofs.resize(fe.n_dofs_per_cell());
+                          cell->get_dof_indices(cell_dofs);
+                          const Mapping<dim, spacedim> &cell_mapping =
+                            mapping_collection[mapping_collection.size() == 1 ?
+                                                 0 :
+                                                 cell->active_fe_index()];
+                          for (unsigned int k = 0; k < fe.n_dofs_per_line();
+                               ++k)
+                            {
+                              const unsigned int i = fe.get_first_line_index() +
+                                                     l * fe.n_dofs_per_line() +
+                                                     k;
+                              if (!fe.is_primitive(i))
+                                continue;
+                              const unsigned int component =
+                                fe.system_to_component_index(i).first;
+                              if (component_mask[component] == false)
+                                continue;
+                              const Point<spacedim> x =
+                                cell_mapping.transform_unit_to_real_cell(
+                                  cell, fe.get_unit_support_points()[i]);
+                              boundary_values[cell_dofs[i]] =
+                                function.value(x, component);
+                            }
+                        }
+                    }
+            }
         }
     } // end of interpolate_boundary_values
   } // namespace internal
