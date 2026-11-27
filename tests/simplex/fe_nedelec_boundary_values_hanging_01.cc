@@ -195,4 +195,9 @@ main()
   test("hexahedra", [](Triangulation<3> &t) {
     GridGenerator::subdivided_hyper_cube(t, 2, 0., 2.);
   });
+  // the cells diagonal to the reentrant edge touch the boundary only along it
+  test("hexahedra, thick L-shape", [](Triangulation<3> &t) {
+    GridGenerator::hyper_L(t, 0., 2.);
+    t.refine_global(1);
+  });
 }
