@@ -260,6 +260,8 @@ protected:
     dealii::internal::FEValuesImplementation::FiniteElementRelatedData<dim, dim>
       &data) const override;
 
+  using FiniteElement<dim, dim>::fill_fe_subface_values;
+
   /**
    * Not implemented.
    */
