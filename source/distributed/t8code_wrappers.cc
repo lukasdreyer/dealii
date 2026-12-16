@@ -15,8 +15,8 @@
 
 #include "deal.II/base/exception_macros.h"
 #include "deal.II/base/types.h"
-
 #include <deal.II/base/mpi.h>
+#include <deal.II/base/mpi_large_count.h>
 
 #include <deal.II/distributed/t8code_wrappers.h>
 #include <deal.II/distributed/tria.h>
@@ -25,7 +25,11 @@
 #include "deal.II/grid/tria.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <map>
+#include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -1066,6 +1070,400 @@ const ::dealii::ndarray<unsigned int, 24, 8>  tet_child_types= {{
       for (const auto &[process_checksum, process_bytes] : checksums)
         combined = adler32_combine(combined, process_checksum, process_bytes);
       return combined;
+    }
+
+
+
+    namespace
+    {
+      /**
+       * The header of a file written by functions<dim>::save() has
+       * saved_forest_header_size entries of 64 bits: the magic number
+       * saved_forest_magic, the format version saved_forest_version, the
+       * dimension, the number of trees, the number of leaves, the finest
+       * level of the leaves, the checksum of the leaves (functions::checksum)
+       * and the checksum of the classes of the trees (tree_classes_checksum).
+       */
+      constexpr std::uint64_t saved_forest_magic       = 0x6465616c69697438;
+      constexpr std::uint64_t saved_forest_version     = 1;
+      constexpr unsigned int  saved_forest_header_size = 8;
+
+      /**
+       * A leaf as stored after the header of a saved forest. The position of
+       * the first descendant of the leaf on the finest level of the forest
+       * (@p key) orders the leaves of a tree, and finds the element of a
+       * coarser forest that contains the leaf: the one with the same tree
+       * and the last position that is not after the one of the leaf.
+       */
+      struct SavedLeaf
+      {
+        std::uint64_t tree;
+        std::uint64_t level;
+        // the linear id on the level of the leaf
+        std::uint64_t id;
+        // the linear id on the finest level of the forest
+        std::uint64_t key;
+      };
+      static_assert(sizeof(SavedLeaf) == 4 * sizeof(std::uint64_t),
+                    "SavedLeaf must not have padding.");
+
+      bool
+      precedes(const SavedLeaf &leaf_1, const SavedLeaf &leaf_2)
+      {
+        return std::tie(leaf_1.tree, leaf_1.key) <
+               std::tie(leaf_2.tree, leaf_2.key);
+      }
+
+      /**
+       * The Adler-32 checksum of the classes of all trees of the coarse mesh
+       * of @p forest, or 0 if the coarse mesh is partitioned (then not all
+       * trees are known).
+       */
+      std::uint64_t
+      tree_classes_checksum(const t8_forest_t forest)
+      {
+        const t8_cmesh_t cmesh = t8_forest_get_cmesh(forest);
+        if (t8_cmesh_is_partitioned(cmesh))
+          return 0;
+        std::vector<unsigned char> classes(t8_cmesh_get_num_trees(cmesh));
+        for (std::size_t tree = 0; tree < classes.size(); ++tree)
+          classes[tree] =
+            t8_cmesh_get_tree_class(cmesh, static_cast<t8_locidx_t>(tree));
+        return adler32(adler32(0L, Z_NULL, 0), classes.data(), classes.size());
+      }
+
+      /**
+       * Send the saved leaves @p leaves, which are sorted and lie on the
+       * processes in their order, to the processes that own the elements of
+       * @p forest containing them, if @p forest is a coarsening of the saved
+       * forest. Returns the leaves in the elements of this process, sorted.
+       */
+      std::vector<SavedLeaf>
+      send_to_owners(const t8_forest_t             forest,
+                     const std::vector<SavedLeaf> &leaves,
+                     const int                     key_level)
+      {
+        const MPI_Comm   comm   = t8_forest_get_mpicomm(forest);
+        const t8_scheme *scheme = t8_forest_get_scheme(forest);
+
+        // the position of the first element of each process: whether the
+        // process has elements, the tree and the position in the tree
+        std::array<std::uint64_t, 3> first{{0, 0, 0}};
+        for (t8_locidx_t itree = 0;
+             itree < t8_forest_get_num_local_trees(forest);
+             ++itree)
+          if (t8_forest_get_tree_num_leaf_elements(forest, itree) > 0)
+            {
+              first = {{1,
+                        static_cast<std::uint64_t>(
+                          t8_forest_global_tree_id(forest, itree)),
+                        scheme->element_get_linear_id(
+                          t8_forest_get_tree_class(forest, itree),
+                          t8_forest_get_leaf_element_in_tree(forest, itree, 0),
+                          key_level)}};
+              break;
+            }
+        std::vector<std::array<std::uint64_t, 3>> firsts(
+          Utilities::MPI::n_mpi_processes(comm));
+        const int ierr = MPI_Allgather(
+          first.data(), 3, MPI_UINT64_T, firsts.data(), 3, MPI_UINT64_T, comm);
+        AssertThrowMPI(ierr);
+
+        std::vector<unsigned int> owners;
+        std::vector<SavedLeaf>    owner_firsts;
+        for (unsigned int process = 0; process < firsts.size(); ++process)
+          if (firsts[process][0] == 1)
+            {
+              owners.push_back(process);
+              owner_firsts.push_back(
+                {firsts[process][1], 0, 0, firsts[process][2]});
+            }
+
+        // the owner of a leaf is the last process whose first element is not
+        // after the leaf (sent as integers, which pack without
+        // serialization)
+        std::map<unsigned int, std::vector<std::uint64_t>> leaves_to_send;
+        for (const SavedLeaf &leaf : leaves)
+          {
+            const auto next_owner = std::upper_bound(owner_firsts.begin(),
+                                                     owner_firsts.end(),
+                                                     leaf,
+                                                     precedes);
+            Assert(next_owner != owner_firsts.begin(), ExcInternalError());
+            std::vector<std::uint64_t> &data =
+              leaves_to_send[owners[next_owner - owner_firsts.begin() - 1]];
+            data.insert(data.end(), {leaf.tree, leaf.level, leaf.id, leaf.key});
+          }
+
+        // the processes send their leaves in order, so the leaves received
+        // in the order of the processes are sorted
+        const std::map<unsigned int, std::vector<std::uint64_t>> received =
+          Utilities::MPI::some_to_some(comm, leaves_to_send);
+        std::vector<SavedLeaf> local_leaves;
+        for (const auto &[process, data] : received)
+          for (std::size_t i = 0; i < data.size(); i += 4)
+            local_leaves.push_back(
+              {data[i], data[i + 1], data[i + 2], data[i + 3]});
+        return local_leaves;
+      }
+
+      /**
+       * The data of the adaptation callback in functions<dim>::load(), as
+       * user data of the forest to adapt.
+       */
+      struct LoadAdaptData
+      {
+        // the saved leaves in the elements of this process
+        const std::vector<SavedLeaf> *leaves;
+        int                           key_level;
+      };
+
+      /**
+       * The adaptation callback of functions<dim>::load(): refine an element
+       * if the saved leaf at its position is finer.
+       */
+      int
+      adapt_to_saved_leaves(t8_forest_t,
+                            t8_forest_t       forest_from,
+                            t8_locidx_t       which_tree,
+                            const t8_eclass_t tree_class,
+                            t8_locidx_t,
+                            const t8_scheme_c *,
+                            const int,
+                            const int,
+                            t8_element_t *elements[])
+      {
+        const auto *data = static_cast<const LoadAdaptData *>(
+          t8_forest_get_user_data(forest_from));
+        const t8_scheme *scheme = t8_forest_get_scheme(forest_from);
+
+        const SavedLeaf position{static_cast<std::uint64_t>(
+                                   t8_forest_global_tree_id(forest_from,
+                                                            which_tree)),
+                                 0,
+                                 0,
+                                 scheme->element_get_linear_id(
+                                   tree_class, elements[0], data->key_level)};
+        const auto      leaf = std::lower_bound(data->leaves->begin(),
+                                           data->leaves->end(),
+                                           position,
+                                           precedes);
+        // the first leaf in the element has its position
+        Assert(leaf != data->leaves->end() && leaf->tree == position.tree &&
+                 leaf->key == position.key,
+               ExcInternalError());
+        const std::uint64_t level =
+          scheme->element_get_level(tree_class, elements[0]);
+        Assert(leaf->level >= level, ExcInternalError());
+        return leaf->level > level ? 1 : 0;
+      }
+    } // namespace
+
+
+
+    template <int dim>
+    void
+    functions<dim>::save(const char                  *filename,
+                         typename types<dim>::forest *forest,
+                         int                          save_data)
+    {
+      AssertThrow(save_data == 0, ExcNotImplemented());
+
+      const t8_forest_t f      = forest;
+      const MPI_Comm    comm   = t8_forest_get_mpicomm(f);
+      const t8_scheme  *scheme = t8_forest_get_scheme(f);
+
+      int max_level = 0;
+      for (t8_locidx_t itree = 0; itree < t8_forest_get_num_local_trees(f);
+           ++itree)
+        for (t8_locidx_t ielement = 0;
+             ielement < t8_forest_get_tree_num_leaf_elements(f, itree);
+             ++ielement)
+          max_level =
+            std::max(max_level,
+                     scheme->element_get_level(
+                       t8_forest_get_tree_class(f, itree),
+                       t8_forest_get_leaf_element_in_tree(f, itree, ielement)));
+      const int key_level = Utilities::MPI::max(max_level, comm);
+
+      std::vector<SavedLeaf> leaves;
+      leaves.reserve(t8_forest_get_local_num_leaf_elements(f));
+      for (t8_locidx_t itree = 0; itree < t8_forest_get_num_local_trees(f);
+           ++itree)
+        {
+          const t8_eclass_t   eclass = t8_forest_get_tree_class(f, itree);
+          const std::uint64_t gtree  = t8_forest_global_tree_id(f, itree);
+          for (t8_locidx_t ielement = 0;
+               ielement < t8_forest_get_tree_num_leaf_elements(f, itree);
+               ++ielement)
+            {
+              const t8_element_t *element =
+                t8_forest_get_leaf_element_in_tree(f, itree, ielement);
+              const int level = scheme->element_get_level(eclass, element);
+              leaves.push_back(
+                {gtree,
+                 static_cast<std::uint64_t>(level),
+                 scheme->element_get_linear_id(eclass, element, level),
+                 scheme->element_get_linear_id(eclass, element, key_level)});
+            }
+        }
+
+      // the collective calls before writing
+      const std::uint64_t first_leaf =
+        t8_forest_get_first_local_leaf_element_id(f);
+      const std::array<std::uint64_t, saved_forest_header_size> header{
+        {saved_forest_magic,
+         saved_forest_version,
+         static_cast<std::uint64_t>(dim),
+         static_cast<std::uint64_t>(t8_forest_get_num_global_trees(f)),
+         static_cast<std::uint64_t>(t8_forest_get_global_num_leaf_elements(f)),
+         static_cast<std::uint64_t>(key_level),
+         checksum(forest),
+         tree_classes_checksum(f)}};
+
+      MPI_File fh;
+      int      ierr = MPI_File_open(
+        comm, filename, MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &fh);
+      AssertThrowMPI(ierr);
+      ierr = MPI_File_set_size(fh, 0); // delete the file contents
+      AssertThrowMPI(ierr);
+      // nobody may write before the file is emptied
+      ierr = MPI_Barrier(comm);
+      AssertThrowMPI(ierr);
+
+      if (Utilities::MPI::this_mpi_process(comm) == 0)
+        {
+          ierr = Utilities::MPI::LargeCount::File_write_at_c(fh,
+                                                             0,
+                                                             header.data(),
+                                                             header.size(),
+                                                             MPI_UINT64_T,
+                                                             MPI_STATUS_IGNORE);
+          AssertThrowMPI(ierr);
+        }
+
+      const MPI_Offset position =
+        sizeof(header) +
+        static_cast<MPI_Offset>(first_leaf) * sizeof(SavedLeaf);
+      ierr = Utilities::MPI::LargeCount::File_write_at_c(
+        fh,
+        position,
+        leaves.data(),
+        static_cast<MPI_Count>(leaves.size()) * 4,
+        MPI_UINT64_T,
+        MPI_STATUS_IGNORE);
+      AssertThrowMPI(ierr);
+
+      ierr = MPI_File_close(&fh);
+      AssertThrowMPI(ierr);
+    }
+
+
+
+    template <int dim>
+    typename types<dim>::forest *
+    functions<dim>::load(const char                  *filename,
+                         typename types<dim>::forest *coarse_forest)
+    {
+      t8_forest_t    forest = coarse_forest;
+      const MPI_Comm comm   = t8_forest_get_mpicomm(forest);
+
+      MPI_File fh;
+      int      ierr =
+        MPI_File_open(comm, filename, MPI_MODE_RDONLY, MPI_INFO_NULL, &fh);
+      AssertThrowMPI(ierr);
+
+      std::array<std::uint64_t, saved_forest_header_size> header;
+      ierr = Utilities::MPI::LargeCount::File_read_at_c(
+        fh, 0, header.data(), header.size(), MPI_UINT64_T, MPI_STATUS_IGNORE);
+      AssertThrowMPI(ierr);
+
+      AssertThrow(header[0] == saved_forest_magic,
+                  ExcMessage("The file " + std::string(filename) +
+                             " does not contain a forest saved with t8code."));
+      AssertThrow(header[1] == saved_forest_version,
+                  ExcMessage("The forest in " + std::string(filename) +
+                             " was saved in an incompatible format."));
+      AssertThrow(header[2] == static_cast<std::uint64_t>(dim),
+                  ExcMessage("The forest in " + std::string(filename) +
+                             " has another dimension."));
+      AssertThrow(header[3] == static_cast<std::uint64_t>(
+                                 t8_forest_get_num_global_trees(forest)),
+                  ExcMessage("The forest in " + std::string(filename) +
+                             " has another number of coarse cells."));
+      const std::uint64_t classes_checksum = tree_classes_checksum(forest);
+      AssertThrow(header[7] == 0 || classes_checksum == 0 ||
+                    header[7] == classes_checksum,
+                  ExcMessage("The coarse cells of the forest in " +
+                             std::string(filename) +
+                             " have other reference cells."));
+      AssertThrow(t8_forest_get_global_num_leaf_elements(forest) ==
+                    t8_forest_get_num_global_trees(forest),
+                  ExcMessage("The forest to load into must be the coarse "
+                             "mesh without refinement."));
+
+      // read an equal share of the leaves
+      const std::uint64_t n_leaves    = header[4];
+      const int           key_level   = header[5];
+      const std::uint64_t n_processes = Utilities::MPI::n_mpi_processes(comm);
+      const std::uint64_t process     = Utilities::MPI::this_mpi_process(comm);
+      const auto          first_leaf  = [&](const std::uint64_t p) {
+        return n_leaves / n_processes * p + std::min(p, n_leaves % n_processes);
+      };
+      std::vector<SavedLeaf> leaves(first_leaf(process + 1) -
+                                    first_leaf(process));
+      ierr = Utilities::MPI::LargeCount::File_read_at_c(
+        fh,
+        sizeof(header) +
+          static_cast<MPI_Offset>(first_leaf(process)) * sizeof(SavedLeaf),
+        leaves.data(),
+        static_cast<MPI_Count>(leaves.size()) * 4,
+        MPI_UINT64_T,
+        MPI_STATUS_IGNORE);
+      AssertThrowMPI(ierr);
+
+      ierr = MPI_File_close(&fh);
+      AssertThrowMPI(ierr);
+
+      // Refine the forest level by level until its elements are the saved
+      // leaves. The forest is a coarsening of the saved one at all times, so
+      // every saved leaf lies in one of its elements.
+      const LoadAdaptData data{&leaves, key_level};
+      while (true)
+        {
+          leaves = send_to_owners(forest, leaves, key_level);
+          const std::size_t n_local_elements =
+            t8_forest_get_local_num_leaf_elements(forest);
+          AssertThrow(leaves.size() >= n_local_elements, ExcInternalError());
+          if (!Utilities::MPI::logical_or(leaves.size() > n_local_elements,
+                                          comm))
+            break;
+
+          t8_forest_set_user_data(forest, const_cast<LoadAdaptData *>(&data));
+          t8_forest_t refined_forest;
+          t8_forest_init(&refined_forest);
+          t8_forest_set_adapt(refined_forest,
+                              forest,
+                              adapt_to_saved_leaves,
+                              /* recursive */ 0);
+          t8_forest_set_partition(refined_forest,
+                                  nullptr,
+                                  /* set_for_coarsening */ 0);
+          t8_forest_commit(refined_forest);
+          forest = refined_forest;
+        }
+
+      // The order of the leaves of a forest only depends on the coarse mesh
+      // and the leaves, so the leaves have their saved global indices if they
+      // are the saved ones.
+      AssertThrow(static_cast<std::uint64_t>(
+                    t8_forest_get_global_num_leaf_elements(forest)) == n_leaves,
+                  ExcInternalError());
+      AssertThrow(checksum(forest) == header[6],
+                  ExcMessage("The leaves of the forest loaded from " +
+                             std::string(filename) +
+                             " differ from the saved ones."));
+      return forest;
     }
 
   } // namespace t8code

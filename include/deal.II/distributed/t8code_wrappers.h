@@ -130,6 +130,33 @@ namespace internal
       static unsigned int
       checksum(const types<dim>::forest *forest);
 
+      /**
+       * Write the leaves of @p forest into the file @p filename (collective,
+       * with MPI-IO), since t8code cannot save a forest itself
+       * (t8_forest_save() is not implemented). After a header, the file
+       * holds for each leaf, at the position of its global index in the
+       * order of the space-filling curve, its global tree id, its level, its
+       * linear id on its level and its linear id on the finest level of the
+       * forest. Saving the data of the elements is not implemented, so
+       * @p save_data must be false.
+       */
+      static void
+      save(const char *filename, types<dim>::forest *forest, int save_data);
+
+      /**
+       * Rebuild a forest saved with save() from @p coarse_forest, the forest
+       * of level 0 of the same coarse mesh (whose ownership the function
+       * takes), on any number of processes. The forest is refined level by
+       * level and partitioned in between; the saved leaves are sent to the
+       * processes that own the elements containing them. Since the order of
+       * the leaves of a forest only depends on its coarse mesh and its
+       * leaves, the leaves of the returned forest have the global indices of
+       * the saved ones, which is checked with checksum(). The returned forest
+       * has no ghost layer and is not partitioned for coarsening.
+       */
+      static types<dim>::forest *
+      load(const char *filename, types<dim>::forest *coarse_forest);
+
       static void
       element_destroy(const types<dim>::forest *forest,
                       types<dim>::eclass        eclass,

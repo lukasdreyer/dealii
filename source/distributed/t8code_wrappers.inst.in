@@ -25,6 +25,17 @@ for (deal_II_dimension : DIMENSIONS)
         functions<deal_II_dimension>::checksum(
           const types<deal_II_dimension>::forest *forest);
 
+        template void
+        functions<deal_II_dimension>::save(
+          const char                       *filename,
+          types<deal_II_dimension>::forest *forest,
+          int                               save_data);
+
+        template types<deal_II_dimension>::forest *
+        functions<deal_II_dimension>::load(
+          const char                       *filename,
+          types<deal_II_dimension>::forest *coarse_forest);
+
         template bool
         element_is_equal<deal_II_dimension>(
           const types<deal_II_dimension>::forest  *forest,

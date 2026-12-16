@@ -1927,8 +1927,6 @@ namespace parallel
 
 
 
-#  ifdef DEAL_II_WITH_P4EST
-    // TODO
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::save(
@@ -1941,8 +1939,20 @@ namespace parallel
       Assert(this->n_cells() > 0,
              ExcMessage("Can not save() an empty Triangulation."));
 
+      // the global index of the first locally owned cell and the number of
+      // all active cells, in the order of the forest
+#  ifdef DEAL_II_WITH_P4EST
       const int myrank =
         Utilities::MPI::this_mpi_process(this->mpi_communicator);
+      const auto global_first_cell =
+        parallel_forest->global_first_quadrant[myrank];
+      const auto global_num_cells = parallel_forest->global_num_quadrants;
+#  else
+      const auto global_first_cell =
+        t8_forest_get_first_local_leaf_element_id(parallel_forest);
+      const auto global_num_cells =
+        t8_forest_get_global_num_leaf_elements(parallel_forest);
+#  endif
 
       // signal that serialization is going to happen
       this->signals.pre_distributed_save();
@@ -1969,10 +1979,12 @@ namespace parallel
         }
 
       // Save cell attached data.
-      this->save_attached_data(parallel_forest->global_first_quadrant[myrank],
-                               parallel_forest->global_num_quadrants,
+      this->save_attached_data(global_first_cell,
+                               global_num_cells,
                                file_basename);
 
+      // t8code cannot save a forest itself: this writes the leaves of the
+      // forest, see there
       dealii::internal::amr::functions<dim>::save(file_basename.c_str(),
                                                   parallel_forest,
                                                   false);
@@ -1980,18 +1992,9 @@ namespace parallel
       // signal that serialization has finished
       this->signals.post_distributed_save();
     }
-#  else
-    template <int dim, int spacedim>
-    DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
-    void Triangulation<dim, spacedim>::save(const std::string &) const
-    {
-      DEAL_II_NOT_IMPLEMENTED();
-    }
-#  endif
 
 
-#  ifdef DEAL_II_WITH_P4EST
-    // TODO
+
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::load(const std::string &file_basename)
@@ -2005,9 +2008,6 @@ namespace parallel
         ExcMessage(
           "Triangulation may only contain coarse cells when calling load()."));
 
-      const int myrank =
-        Utilities::MPI::this_mpi_process(this->mpi_communicator);
-
       // signal that de-serialization is going to happen
       this->signals.pre_distributed_load();
 
@@ -2016,10 +2016,12 @@ namespace parallel
           dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
+#  ifdef DEAL_II_WITH_P4EST
       dealii::internal::amr::forest_destroy<dim>(&parallel_forest);
       parallel_forest = nullptr;
       dealii::internal::amr::functions<dim>::connectivity_destroy(connectivity);
       connectivity = nullptr;
+#  endif
 
       unsigned int version, numcpus, attached_count_fixed,
         attached_count_variable, n_coarse_cells;
@@ -2044,6 +2046,7 @@ namespace parallel
       this->cell_attached_data.n_attached_deserialize =
         attached_count_fixed + attached_count_variable;
 
+#  ifdef DEAL_II_WITH_P4EST
       parallel_forest =
         dealii::internal::amr::functions<dim>::load_ext(file_basename.c_str(),
                                                         this->mpi_communicator,
@@ -2053,6 +2056,16 @@ namespace parallel
                                                         0,
                                                         this,
                                                         &connectivity);
+#  else
+      // Refine the forest of the coarse mesh to the saved one (on any number
+      // of processes). Its leaves have their saved global indices, in which
+      // the attached data was saved.
+      parallel_forest =
+        dealii::internal::amr::functions<dim>::load(file_basename.c_str(),
+                                                    parallel_forest);
+      dealii::internal::amr::forest_set_user_pointer<dim>(parallel_forest,
+                                                          this);
+#  endif
 
       // We partition the p4est mesh that it conforms to the requirements of the
       // deal.II mesh, i.e., partition for coarsening.
@@ -2073,8 +2086,20 @@ namespace parallel
         }
 
       // Load attached cell data, if any was stored.
-      this->load_attached_data(parallel_forest->global_first_quadrant[myrank],
-                               parallel_forest->global_num_quadrants,
+#  ifdef DEAL_II_WITH_P4EST
+      const int myrank =
+        Utilities::MPI::this_mpi_process(this->mpi_communicator);
+      const auto global_first_cell =
+        parallel_forest->global_first_quadrant[myrank];
+      const auto global_num_cells = parallel_forest->global_num_quadrants;
+#  else
+      const auto global_first_cell =
+        t8_forest_get_first_local_leaf_element_id(parallel_forest);
+      const auto global_num_cells =
+        t8_forest_get_global_num_leaf_elements(parallel_forest);
+#  endif
+      this->load_attached_data(global_first_cell,
+                               global_num_cells,
                                dealii::internal::amr::get_num_leafs<dim>(
                                  parallel_forest),
                                file_basename,
@@ -2087,15 +2112,6 @@ namespace parallel
       this->update_periodic_face_map();
       this->update_number_cache();
     }
-#  else
-    template <int dim, int spacedim>
-    DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
-    void Triangulation<dim, spacedim>::load(const std::string &)
-    {
-      DEAL_II_NOT_IMPLEMENTED();
-    }
-
-#  endif
 
 
     template <int dim, int spacedim>
