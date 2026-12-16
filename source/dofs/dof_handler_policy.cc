@@ -4111,8 +4111,15 @@ namespace internal
             }
 
 
-        // renumber. Skip when there is nothing to do because we own no DoF.
-        if (owned_dofs.n_elements() > 0)
+        // renumber. Skip when there is nothing to do because we own no DoF,
+        // except with hp-capabilities: there, a vertex (or line, quad) stores
+        // one index per adjacent finite element, and the loop over ghost cells
+        // above only deletes the entries of the elements of the ghost cells.
+        // The entries of the locally owned cells' elements that are not
+        // locally owned still hold the old numbers; renumber_dofs() deletes
+        // them (they are not in owned_dofs), and the ghost exchange below
+        // sets them again.
+        if (owned_dofs.n_elements() > 0 || dof_handler->has_hp_capabilities())
           Implementation::renumber_dofs(new_numbers,
                                         owned_dofs,
                                         *dof_handler,
