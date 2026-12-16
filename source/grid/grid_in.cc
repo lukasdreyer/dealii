@@ -2733,6 +2733,10 @@ GridIn<dim, spacedim>::read_msh(std::istream &input_stream)
                   nod_num = 4;
                 else if (cell_type == 5) // hex
                   nod_num = 8;
+                else if (cell_type == 6) // wedge (prism)
+                  nod_num = 6;
+                else if (cell_type == 7) // pyramid
+                  nod_num = 5;
               }
             else // file format version 4.0 and later
               {
@@ -2750,6 +2754,10 @@ GridIn<dim, spacedim>::read_msh(std::istream &input_stream)
                   nod_num = 4;
                 else if (cell_type == 5) // hex
                   nod_num = 8;
+                else if (cell_type == 6) // wedge (prism)
+                  nod_num = 6;
+                else if (cell_type == 7) // pyramid
+                  nod_num = 5;
               }
 
 
@@ -2778,7 +2786,9 @@ GridIn<dim, spacedim>::read_msh(std::istream &input_stream)
                 ((cell_type == 2) && (dim == 2)) || // a triangle in 2d
                 ((cell_type == 3) && (dim == 2)) || // a quadrilateral in 2d
                 ((cell_type == 4) && (dim == 3)) || // a tet in 3d
-                ((cell_type == 5) && (dim == 3)))   // a hex in 3d
+                ((cell_type == 5) && (dim == 3)) || // a hex in 3d
+                ((cell_type == 6) && (dim == 3)) || // a wedge in 3d
+                ((cell_type == 7) && (dim == 3)))   // a pyramid in 3d
               // found a cell
               {
                 unsigned int vertices_per_cell = 0;
@@ -2792,6 +2802,10 @@ GridIn<dim, spacedim>::read_msh(std::istream &input_stream)
                   vertices_per_cell = 4;
                 else if (cell_type == 5) // hex
                   vertices_per_cell = 8;
+                else if (cell_type == 6) // wedge
+                  vertices_per_cell = 6;
+                else if (cell_type == 7) // pyramid
+                  vertices_per_cell = 5;
 
                 AssertThrow(nod_num == vertices_per_cell,
                             ExcMessage(
@@ -2810,6 +2824,12 @@ GridIn<dim, spacedim>::read_msh(std::istream &input_stream)
                       in >> cell.vertices[dim == 3 ?
                                             local_vertex_numbering[i] :
                                             GeometryInfo<dim>::ucd_to_deal[i]];
+                    // the base of a pyramid is numbered counterclockwise in
+                    // gmsh and lexicographically in deal.II (as in the gmsh
+                    // API reader below); wedges have the same numbering
+                    else if (cell_type == 7)
+                      in >> cell.vertices[std::array<unsigned int, 5>{
+                              {0, 1, 3, 2, 4}}[i]];
                     else
                       in >> cell.vertices[i];
                   }
