@@ -2797,6 +2797,9 @@ FEInterfaceValues<dim, spacedim>::reinit(const CellIteratorType &cell,
       fe_face_values_neighbor = nullptr;
     }
 
+  const_cast<unsigned int &>(this->n_quadrature_points) =
+    fe_face_values->n_quadrature_points;
+
   interface_dof_indices.resize(fe_face_values->get_fe().n_dofs_per_cell());
 
   if constexpr (std::is_same_v<typename CellIteratorType::AccessorType,
