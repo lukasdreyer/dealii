@@ -125,7 +125,12 @@ DataOut<dim, spacedim>::build_one_patch(
        dataset < scratch_data.postprocessed_values.size();
        ++dataset)
     if (scratch_data.postprocessed_values[dataset].size() != 0)
-      scratch_data.postprocessed_values[dataset].resize(n_q_points);
+      // The number of points changes between cell types (hybrid meshes):
+      // new entries need the size of the existing ones, the number of outputs
+      // of the postprocessor
+      scratch_data.postprocessed_values[dataset].resize(
+        n_q_points,
+        Vector<double>(scratch_data.postprocessed_values[dataset][0].size()));
 
   // First fill the geometric information for the patch: Where are the
   // nodes in question located.
