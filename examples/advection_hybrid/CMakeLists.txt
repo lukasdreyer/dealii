@@ -65,3 +65,7 @@ deal_ii_invoke_autopilot()
 add_executable(advection_hybrid_3d advection_hybrid.cc)
 deal_ii_setup_target(advection_hybrid_3d)
 target_compile_definitions(advection_hybrid_3d PRIVATE ADV_DIM=3)
+
+# MatrixFree against the assembled matrix (3D)
+add_executable(advection_mf_benchmark advection_mf_benchmark.cc)
+deal_ii_setup_target(advection_mf_benchmark)
