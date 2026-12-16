@@ -1092,8 +1092,11 @@ FiniteElement<dim, spacedim>::has_face_support_points(
     return (unit_face_support_points[face_index].size() != 0);
   else
     {
-      // If the FE has no DoFs on face, the array size should be zero
-      AssertDimension(unit_face_support_points[face_index].size(), 0);
+      // If the FE has no DoFs on face, the array size should be zero (some
+      // elements do not fill unit_face_support_points at all)
+      Assert(face_index >= unit_face_support_points.size() ||
+               unit_face_support_points[face_index].size() == 0,
+             ExcInternalError());
 
       // A finite element without DoFs *has* face support points
       // (which is then an empty array)
