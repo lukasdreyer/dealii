@@ -392,7 +392,7 @@ FE_Poly<dim, spacedim>::fill_fe_face_values(
         make_array_view(fe_data.shape_gradients, k, offset, n_q_points),
         mapping_covariant,
         mapping_internal,
-        make_array_view(output_data.shape_gradients, k));
+        make_array_view(output_data.shape_gradients, k, 0, n_q_points));
 
   if (flags & update_hessians)
     {
@@ -401,7 +401,7 @@ FE_Poly<dim, spacedim>::fill_fe_face_values(
           make_array_view(fe_data.shape_hessians, k, offset, n_q_points),
           mapping_covariant_gradient,
           mapping_internal,
-          make_array_view(output_data.shape_hessians, k));
+          make_array_view(output_data.shape_hessians, k, 0, n_q_points));
 
       if (need_to_correct_higher_derivatives)
         correct_hessians(output_data, mapping_data, n_q_points);
@@ -414,7 +414,7 @@ FE_Poly<dim, spacedim>::fill_fe_face_values(
           make_array_view(fe_data.shape_3rd_derivatives, k, offset, n_q_points),
           mapping_covariant_hessian,
           mapping_internal,
-          make_array_view(output_data.shape_3rd_derivatives, k));
+          make_array_view(output_data.shape_3rd_derivatives, k, 0, n_q_points));
 
       if (need_to_correct_higher_derivatives)
         correct_third_derivatives(output_data, mapping_data, n_q_points);
@@ -514,7 +514,7 @@ FE_Poly<dim, spacedim>::fill_fe_subface_values(
         make_array_view(fe_data.shape_gradients, k, offset, n_q_points),
         mapping_covariant,
         mapping_internal,
-        make_array_view(output_data.shape_gradients, k));
+        make_array_view(output_data.shape_gradients, k, 0, n_q_points));
 
   if (flags & update_hessians)
     {
@@ -523,7 +523,7 @@ FE_Poly<dim, spacedim>::fill_fe_subface_values(
           make_array_view(fe_data.shape_hessians, k, offset, n_q_points),
           mapping_covariant_gradient,
           mapping_internal,
-          make_array_view(output_data.shape_hessians, k));
+          make_array_view(output_data.shape_hessians, k, 0, n_q_points));
 
       if (need_to_correct_higher_derivatives)
         correct_hessians(output_data, mapping_data, n_q_points);
@@ -536,7 +536,7 @@ FE_Poly<dim, spacedim>::fill_fe_subface_values(
           make_array_view(fe_data.shape_3rd_derivatives, k, offset, n_q_points),
           mapping_covariant_hessian,
           mapping_internal,
-          make_array_view(output_data.shape_3rd_derivatives, k));
+          make_array_view(output_data.shape_3rd_derivatives, k, 0, n_q_points));
 
       if (need_to_correct_higher_derivatives)
         correct_third_derivatives(output_data, mapping_data, n_q_points);
