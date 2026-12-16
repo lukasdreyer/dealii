@@ -488,6 +488,18 @@ FE_WedgePoly<dim, spacedim>::hp_constraints_are_implemented() const
 
 
 template <int dim, int spacedim>
+std::pair<Table<2, bool>, std::vector<unsigned int>>
+FE_WedgePoly<dim, spacedim>::get_constant_modes() const
+{
+  Table<2, bool> constant_modes(1, this->n_dofs_per_cell());
+  constant_modes.fill(true);
+  return std::pair<Table<2, bool>, std::vector<unsigned int>>(
+    constant_modes, std::vector<unsigned int>(1, 0));
+}
+
+
+
+template <int dim, int spacedim>
 unsigned int
 FE_WedgePoly<dim, spacedim>::face_to_cell_index(
   const unsigned int                 face_dof_index,

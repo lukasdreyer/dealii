@@ -97,6 +97,12 @@ public:
   hp_constraints_are_implemented() const override;
 
   /**
+   * @copydoc dealii::FiniteElement::get_constant_modes()
+   */
+  virtual std::pair<Table<2, bool>, std::vector<unsigned int>>
+  get_constant_modes() const override;
+
+  /**
    * @copydoc dealii::FiniteElement::face_to_cell_index()
    */
   virtual unsigned int
