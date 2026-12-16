@@ -1218,6 +1218,45 @@ FESystem<dim, spacedim>::get_subface_data(
 
 
 
+// As above, with a quadrature rule for each face (or a single one for all
+// faces): the output objects of the base elements hold the points of one
+// subface, i.e., the largest number of points of the rules, as in
+// get_face_data() with a hp::QCollection.
+template <int dim, int spacedim>
+std::unique_ptr<typename FiniteElement<dim, spacedim>::InternalDataBase>
+FESystem<dim, spacedim>::get_subface_data(
+  const UpdateFlags               flags,
+  const Mapping<dim, spacedim>   &mapping,
+  const hp::QCollection<dim - 1> &quadrature,
+  dealii::internal::FEValuesImplementation::FiniteElementRelatedData<dim,
+                                                                     spacedim>
+    & /*output_data*/) const
+{
+  std::unique_ptr<typename FiniteElement<dim, spacedim>::InternalDataBase>
+        data_ptr   = std::make_unique<InternalData>(this->n_base_elements());
+  auto &data       = dynamic_cast<InternalData &>(*data_ptr);
+  data.update_each = requires_update_flags(flags);
+
+  for (unsigned int base_no = 0; base_no < this->n_base_elements(); ++base_no)
+    {
+      internal::FEValuesImplementation::FiniteElementRelatedData<dim, spacedim>
+        &base_fe_output_object = data.get_fe_output_object(base_no);
+      base_fe_output_object.initialize(
+        quadrature.max_n_quadrature_points(),
+        base_element(base_no),
+        flags | base_element(base_no).requires_update_flags(flags));
+
+      auto base_fe_data = base_element(base_no).get_subface_data(
+        flags, mapping, quadrature, base_fe_output_object);
+
+      data.set_fe_data(base_no, std::move(base_fe_data));
+    }
+
+  return data_ptr;
+}
+
+
+
 template <int dim, int spacedim>
 void
 FESystem<dim, spacedim>::fill_fe_values(
@@ -1307,6 +1346,36 @@ FESystem<dim, spacedim>::fill_fe_subface_values(
 
 
 template <int dim, int spacedim>
+void
+FESystem<dim, spacedim>::fill_fe_subface_values(
+  const typename Triangulation<dim, spacedim>::cell_iterator &cell,
+  const unsigned int                                          face_no,
+  const unsigned int                                          sub_no,
+  const hp::QCollection<dim - 1>                             &quadrature,
+  const Mapping<dim, spacedim>                               &mapping,
+  const typename Mapping<dim, spacedim>::InternalDataBase    &mapping_internal,
+  const internal::FEValuesImplementation::MappingRelatedData<dim, spacedim>
+                                                                &mapping_data,
+  const typename FiniteElement<dim, spacedim>::InternalDataBase &fe_internal,
+  dealii::internal::FEValuesImplementation::FiniteElementRelatedData<dim,
+                                                                     spacedim>
+    &output_data) const
+{
+  compute_fill(mapping,
+               cell,
+               face_no,
+               sub_no,
+               quadrature,
+               CellSimilarity::none,
+               mapping_internal,
+               fe_internal,
+               mapping_data,
+               output_data);
+}
+
+
+
+template <int dim, int spacedim>
 template <class Q_or_QC>
 void
 FESystem<dim, spacedim>::compute_fill(
@@ -1357,9 +1426,10 @@ FESystem<dim, spacedim>::compute_fill(
 
         // If we have mixed meshes we need to support a QCollection here, hence
         // this pointer casting workaround:
-        const Quadrature<dim>          *cell_quadrature     = nullptr;
-        const hp::QCollection<dim - 1> *face_quadrature     = nullptr;
-        const Quadrature<dim - 1>      *sub_face_quadrature = nullptr;
+        const Quadrature<dim>          *cell_quadrature      = nullptr;
+        const hp::QCollection<dim - 1> *face_quadrature      = nullptr;
+        const Quadrature<dim - 1>      *sub_face_quadrature  = nullptr;
+        const hp::QCollection<dim - 1> *sub_face_quadratures = nullptr;
         unsigned int n_q_points = numbers::invalid_unsigned_int;
 
         // static cast through the common base class:
@@ -1384,11 +1454,23 @@ FESystem<dim, spacedim>::compute_fill(
           }
         else
           {
-            sub_face_quadrature =
-              dynamic_cast<const Quadrature<dim - 1> *>(&quadrature);
-            Assert(sub_face_quadrature != nullptr, ExcInternalError());
-
-            n_q_points = sub_face_quadrature->size();
+            // One rule for all subfaces, or (wedges and pyramids) a
+            // collection with one rule per face
+            sub_face_quadratures =
+              dynamic_cast<const hp::QCollection<dim - 1> *>(&quadrature);
+            if (sub_face_quadratures != nullptr)
+              n_q_points =
+                (*sub_face_quadratures)[sub_face_quadratures->size() == 1 ?
+                                          0 :
+                                          face_no]
+                  .size();
+            else
+              {
+                sub_face_quadrature =
+                  dynamic_cast<const Quadrature<dim - 1> *>(&quadrature);
+                Assert(sub_face_quadrature != nullptr, ExcInternalError());
+                n_q_points = sub_face_quadrature->size();
+              }
           }
         Assert(n_q_points != numbers::invalid_unsigned_int, ExcInternalError());
 
@@ -1418,6 +1500,16 @@ FESystem<dim, spacedim>::compute_fill(
                                       mapping_data,
                                       base_fe_data,
                                       base_data);
+        else if (sub_face_quadratures != nullptr)
+          base_fe.fill_fe_subface_values(cell,
+                                         face_no,
+                                         sub_no,
+                                         *sub_face_quadratures,
+                                         mapping,
+                                         mapping_internal,
+                                         mapping_data,
+                                         base_fe_data,
+                                         base_data);
         else
           base_fe.fill_fe_subface_values(cell,
                                          face_no,

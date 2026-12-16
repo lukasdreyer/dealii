@@ -1107,6 +1107,16 @@ protected:
                                                                        spacedim>
       &output_data) const override;
 
+  virtual std::unique_ptr<
+    typename FiniteElement<dim, spacedim>::InternalDataBase>
+  get_subface_data(
+    const UpdateFlags               update_flags,
+    const Mapping<dim, spacedim>   &mapping,
+    const hp::QCollection<dim - 1> &quadrature,
+    dealii::internal::FEValuesImplementation::FiniteElementRelatedData<dim,
+                                                                       spacedim>
+      &output_data) const override;
+
   virtual void
   fill_fe_values(
     const typename Triangulation<dim, spacedim>::cell_iterator &cell,
@@ -1145,6 +1155,21 @@ protected:
     const unsigned int                                          face_no,
     const unsigned int                                          sub_no,
     const Quadrature<dim - 1>                                  &quadrature,
+    const Mapping<dim, spacedim>                               &mapping,
+    const typename Mapping<dim, spacedim>::InternalDataBase &mapping_internal,
+    const internal::FEValuesImplementation::MappingRelatedData<dim, spacedim>
+                                                                  &mapping_data,
+    const typename FiniteElement<dim, spacedim>::InternalDataBase &fe_internal,
+    dealii::internal::FEValuesImplementation::FiniteElementRelatedData<dim,
+                                                                       spacedim>
+      &output_data) const override;
+
+  virtual void
+  fill_fe_subface_values(
+    const typename Triangulation<dim, spacedim>::cell_iterator &cell,
+    const unsigned int                                          face_no,
+    const unsigned int                                          sub_no,
+    const hp::QCollection<dim - 1>                             &quadrature,
     const Mapping<dim, spacedim>                               &mapping,
     const typename Mapping<dim, spacedim>::InternalDataBase &mapping_internal,
     const internal::FEValuesImplementation::MappingRelatedData<dim, spacedim>
