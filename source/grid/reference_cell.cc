@@ -468,11 +468,19 @@ ReferenceCell::equivalent_refinement_case(
               Assert(subface_case == internal::SubfaceCase<dim>::case_isotropic,
                      ExcInternalError());
 
-              const unsigned int final_subface_no =
-                (subface_no < 3) ?
-                  triangle_vertex_permutations[combined_face_orientation]
-                                              [subface_no] :
-                  subface_no;
+              // The corner children are numbered like the vertices of the
+              // face. Subface subface_no of the face as seen from this cell
+              // is the child at the vertex of the face's own numbering that
+              // the orientation maps to vertex subface_no, i.e., the inverse
+              // of the permutation of the vertices. The middle child (3)
+              // stays. Inverse and permutation differ only for the rotations
+              // (orientations 2 and 4).
+              unsigned int final_subface_no = subface_no;
+              if (subface_no < 3)
+                for (unsigned int j = 0; j < 3; ++j)
+                  if (triangle_vertex_permutations[combined_face_orientation]
+                                                  [j] == subface_no)
+                    final_subface_no = j;
               return std::make_pair(
                 final_subface_no,
                 RefinementCase<dim - 1>::isotropic_refinement);
