@@ -1,0 +1,6 @@
+Fixed: VectorTools::interpolate_boundary_values() in 3d now also sets the
+degrees of freedom on lines at the boundary that do not lie on a boundary face
+of their cell, such as reentrant edges or the base edges of a pyramid inside a
+cube. Before, these remained free if the neighboring cells were refined.
+<br>
+(Lukas Dreyer, 2026/12/21)
