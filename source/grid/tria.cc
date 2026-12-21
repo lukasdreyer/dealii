@@ -5457,8 +5457,13 @@ namespace internal
         unsigned int n_lines_in_pairs = 0;
         unsigned int needed_vertices  = 0;
 
+        // Orientations are needed on the new levels if there are cells other
+        // than quadrilaterals or if the coarse mesh has lines in non-standard
+        // orientation (e.g., GridGenerator::non_standard_orientation_mesh()),
+        // which the children inherit.
         const bool orientation_needed =
-          !triangulation.all_reference_cells_are_hyper_cube();
+          !triangulation.all_reference_cells_are_hyper_cube() ||
+          triangulation.levels[0]->face_orientations.n_objects() > 0;
 
         for (int level_no = triangulation.levels.size() - 2; level_no >= 0;
              --level_no)
@@ -6232,8 +6237,10 @@ namespace internal
             // prepare_refinement added another empty level
             unsigned int needed_vertices = 0;
 
+            // see execute_refinement_isotropic()
             const bool orientation_needed =
-              !triangulation.all_reference_cells_are_hyper_cube();
+              !triangulation.all_reference_cells_are_hyper_cube() ||
+              triangulation.levels[0]->face_orientations.n_objects() > 0;
 
             for (int level_no = triangulation.levels.size() - 2; level_no >= 0;
                  --level_no)
