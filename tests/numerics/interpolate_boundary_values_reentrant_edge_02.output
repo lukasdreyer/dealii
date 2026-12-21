@@ -1,0 +1,16 @@
+
+DEAL::degree 2, boundary ids 0 1 2 3 4 5:
+DEAL::  DoF at 0.00000 0.00000 0.500000: value of the function for id 1
+DEAL::degree 2, boundary ids 3:
+DEAL::  DoF at 0.00000 0.00000 0.500000: value of the function for id 3
+DEAL::degree 2, boundary ids 0 2:
+DEAL::  DoF at 0.00000 0.00000 0.500000: not constrained
+DEAL::degree 3, boundary ids 0 1 2 3 4 5:
+DEAL::  DoF at 0.00000 0.00000 0.276393: value of the function for id 1
+DEAL::  DoF at 0.00000 0.00000 0.723607: value of the function for id 1
+DEAL::degree 3, boundary ids 3:
+DEAL::  DoF at 0.00000 0.00000 0.276393: value of the function for id 3
+DEAL::  DoF at 0.00000 0.00000 0.723607: value of the function for id 3
+DEAL::degree 3, boundary ids 0 2:
+DEAL::  DoF at 0.00000 0.00000 0.276393: not constrained
+DEAL::  DoF at 0.00000 0.00000 0.723607: not constrained

@@ -1,0 +1,4 @@
+
+DEAL::degree 1: 55 DoFs on the boundary, 0 of them not constrained, max error of the boundary values 0.00000
+DEAL::degree 2: 215 DoFs on the boundary, 0 of them not constrained, max error of the boundary values 0.00000
+DEAL::degree 3: 471 DoFs on the boundary, 0 of them not constrained, max error of the boundary values 8.88178e-16
