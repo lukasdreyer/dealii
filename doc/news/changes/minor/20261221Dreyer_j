@@ -1,0 +1,6 @@
+Fixed: DoFHandler::renumber_dofs() for a DoFHandler with
+hp-capabilities on a parallel::distributed::Triangulation or a
+parallel::fullydistributed::Triangulation failed on processes that own cells
+but no degrees of freedom.
+<br>
+(Lukas Dreyer, 2026/12/21)
