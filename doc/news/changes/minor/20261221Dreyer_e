@@ -1,0 +1,5 @@
+Fixed: The refinement of triangular faces of three-dimensional meshes could
+assign the same line to two of the three new interior lines of the face if
+the triangulation had free single slots for lines, e.g., after coarsening.
+<br>
+(Lukas Dreyer, 2026/12/21)
