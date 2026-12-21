@@ -93,7 +93,7 @@ namespace internal
 #endif
 
 
-#ifdef DEAL_II_WITH_P4EST
+#if defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
 
 namespace parallel
 {
@@ -830,11 +830,20 @@ namespace parallel
        * Data has to be previously packed with
        * DistributedTriangulationBase::DataTransfer::pack_data().
        */
+#  ifdef DEAL_II_WITH_P4EST
       void
       execute_transfer(const typename dealii::internal::amr::types<dim>::forest
                          *parallel_forest,
                        const typename dealii::internal::amr::types<dim>::gloidx
                          *previous_global_first_quadrant);
+#  endif
+#  ifdef DEAL_II_WITH_T8CODE
+      void
+      execute_transfer(
+        const typename dealii::internal::amr::types<dim>::forest
+          *parallel_forest,
+        const typename dealii::internal::amr::types<dim>::forest *old_forest);
+#  endif
 
 
       /**

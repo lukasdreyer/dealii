@@ -1,0 +1,7 @@
+New: parallel::distributed::Triangulation can use t8code instead of p4est
+as its backend (CMake option DEAL_II_WITH_T8CODE, exclusive with
+DEAL_II_WITH_P4EST). t8code also refines and partitions forests of
+triangles, tetrahedra, wedges and pyramids, so that hybrid meshes can be
+refined adaptively in parallel.
+<br>
+(Lukas Dreyer, 2026/12/21)

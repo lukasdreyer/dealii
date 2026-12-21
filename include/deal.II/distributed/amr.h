@@ -18,21 +18,25 @@
 #ifdef DEAL_II_WITH_P4EST
 #  include <deal.II/distributed/p4est_wrappers.h>
 #endif // DEAL_II_WITH_P4EST
+#ifdef DEAL_II_WITH_T8CODE
+#  include <deal.II/distributed/t8code_wrappers.h>
+#endif // DEAL_II_WITH_T8CODE
 
 DEAL_II_NAMESPACE_OPEN
 
 namespace internal
 {
   /**
-   * The backend of parallel::distributed::Triangulation, currently the
-   * wrappers of p4est. parallel::distributed::Triangulation and the classes
-   * that work on its forest only use the types and functions of this
-   * namespace, which work on forests of "elements" rather than p4est's
-   * "quadrants", so that another backend can provide them.
+   * The backend of parallel::distributed::Triangulation: the wrappers of
+   * t8code if deal.II was configured with t8code, otherwise the ones of
+   * p4est. Both provide the same types and functions (on forests of
+   * "elements" rather than p4est's "quadrants").
    */
   namespace amr
   {
-#ifdef DEAL_II_WITH_P4EST
+#if defined(DEAL_II_WITH_T8CODE)
+    using namespace dealii::internal::t8code;
+#elif defined(DEAL_II_WITH_P4EST)
     using namespace dealii::internal::p4est;
 #endif
   } // namespace amr
