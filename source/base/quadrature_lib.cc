@@ -2166,7 +2166,7 @@ QWitherdenVincentSimplex<dim>::QWitherdenVincentSimplex(
         break;
       case 6:
         // There is no WV-11 rule in 3d yet
-        Assert(dim == 2, ExcNotImplemented());
+        AssertThrow(dim == 2, ExcNotImplemented());
         if (use_odd_order)
           {
             // WV-11, 2d
@@ -2205,7 +2205,7 @@ QWitherdenVincentSimplex<dim>::QWitherdenVincentSimplex(
         break;
       case 7:
         // There is no WV-13 rule in 3d yet
-        Assert(dim == 2, ExcNotImplemented());
+        AssertThrow(dim == 2, ExcNotImplemented());
         if (use_odd_order)
           {
             // WV-13, 2d
