@@ -1,0 +1,19 @@
+
+DEAL:triangles::coarse mesh: 18 cells, 16 vertices, 33 lines, 1 levels
+DEAL:triangles::36 cells, 34 vertices, 87 lines, 2 levels, area 1.00000
+DEAL:triangles::93 cells, 69 vertices, 214 lines, 3 levels, area 1.00000
+DEAL:triangles::234 cells, 164 vertices, 545 lines, 4 levels, area 1.00000
+DEAL:triangles::93 cells, 69 vertices, 214 lines, 3 levels
+DEAL:triangles::36 cells, 34 vertices, 87 lines, 2 levels
+DEAL:triangles::18 cells, 16 vertices, 33 lines, 1 levels
+DEAL:triangles::back at the coarse mesh: yes
+DEAL:triangles::288 cells, 169 vertices, 609 lines, 3 levels
+DEAL:triangles and quadrilaterals::coarse mesh: 3 cells, 6 vertices, 8 lines, 1 levels
+DEAL:triangles and quadrilaterals::6 cells, 9 vertices, 17 lines, 2 levels, area 2.00000
+DEAL:triangles and quadrilaterals::15 cells, 18 vertices, 43 lines, 3 levels, area 2.00000
+DEAL:triangles and quadrilaterals::33 cells, 36 vertices, 95 lines, 4 levels, area 2.00000
+DEAL:triangles and quadrilaterals::15 cells, 18 vertices, 43 lines, 3 levels
+DEAL:triangles and quadrilaterals::6 cells, 9 vertices, 17 lines, 2 levels
+DEAL:triangles and quadrilaterals::3 cells, 6 vertices, 8 lines, 1 levels
+DEAL:triangles and quadrilaterals::back at the coarse mesh: yes
+DEAL:triangles and quadrilaterals::48 cells, 45 vertices, 126 lines, 3 levels

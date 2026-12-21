@@ -54,6 +54,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <set>
 #include <vector>
 
 
@@ -12932,12 +12933,555 @@ namespace internal
       template <int dim, int spacedim>
       static void
       delete_children(
-        Triangulation<dim, spacedim> & /*triangulation*/,
-        typename Triangulation<dim, spacedim>::cell_iterator & /*cell*/,
-        std::vector<unsigned int> & /*line_cell_count*/,
-        std::vector<unsigned int> & /*quad_cell_count*/)
+        Triangulation<dim, spacedim>                         &triangulation,
+        typename Triangulation<dim, spacedim>::cell_iterator &cell,
+        std::vector<unsigned int>                            &line_cell_count,
+        std::vector<unsigned int>                            &quad_cell_count)
       {
-        AssertThrow(false, ExcNotImplemented());
+        if constexpr (dim == 1)
+          {
+            // first we need to reset the
+            // neighbor pointers of the
+            // neighbors of this cell's
+            // children to this cell. This is
+            // different for one dimension,
+            // since there neighbors can have a
+            // refinement level differing from
+            // that of this cell's children by
+            // more than one level.
+
+            Assert(!cell->child(0)->has_children() &&
+                     !cell->child(1)->has_children(),
+                   ExcInternalError());
+
+            // first do it for the cells to the
+            // left
+            if (cell->neighbor(0).state() == IteratorState::valid)
+              if (cell->neighbor(0)->has_children())
+                {
+                  typename Triangulation<dim, spacedim>::cell_iterator
+                    neighbor = cell->neighbor(0);
+                  Assert(neighbor->level() == cell->level(),
+                         ExcInternalError());
+
+                  // right child
+                  neighbor = neighbor->child(1);
+                  while (true)
+                    {
+                      Assert(neighbor->neighbor(1) == cell->child(0),
+                             ExcInternalError());
+                      neighbor->set_neighbor(1, cell);
+
+                      // move on to further
+                      // children on the
+                      // boundary between this
+                      // cell and its neighbor
+                      if (neighbor->has_children())
+                        neighbor = neighbor->child(1);
+                      else
+                        break;
+                    }
+                }
+
+            // now do it for the cells to the
+            // left
+            if (cell->neighbor(1).state() == IteratorState::valid)
+              if (cell->neighbor(1)->has_children())
+                {
+                  typename Triangulation<dim, spacedim>::cell_iterator
+                    neighbor = cell->neighbor(1);
+                  Assert(neighbor->level() == cell->level(),
+                         ExcInternalError());
+
+                  // left child
+                  neighbor = neighbor->child(0);
+                  while (true)
+                    {
+                      Assert(neighbor->neighbor(0) == cell->child(1),
+                             ExcInternalError());
+                      neighbor->set_neighbor(0, cell);
+
+                      // move on to further
+                      // children on the
+                      // boundary between this
+                      // cell and its neighbor
+                      if (neighbor->has_children())
+                        neighbor = neighbor->child(0);
+                      else
+                        break;
+                    }
+                }
+
+            // delete the vertex which will not
+            // be needed anymore. This vertex
+            // is the second of the first child
+            triangulation.vertices_used[cell->child(0)->vertex_index(1)] =
+              false;
+
+            // invalidate children.  clear user
+            // pointers, to avoid that they may
+            // appear at unwanted places later
+            // on...
+            for (unsigned int child = 0; child < cell->n_children(); ++child)
+              {
+                cell->child(child)->clear_user_data();
+                cell->child(child)->clear_user_flag();
+                cell->child(child)->clear_used_flag();
+              }
+
+
+            // delete pointer to children
+            cell->clear_children();
+            cell->clear_user_flag();
+          }
+        else if constexpr (dim == 2)
+          {
+            Assert(cell->refinement_case() ==
+                     RefinementCase<dim>::isotropic_refinement,
+                   ExcInternalError());
+
+            Assert(line_cell_count.size() == triangulation.n_raw_lines(),
+                   ExcInternalError());
+
+            // vectors to hold all lines which
+            // may be deleted
+            std::vector<typename Triangulation<dim, spacedim>::line_iterator>
+              lines_to_delete(0);
+
+            const auto ref_cell = cell->reference_cell();
+
+            lines_to_delete.reserve(ref_cell.is_hyper_cube() ? 4 * 2 + 4 : 9);
+
+            // now we decrease the counters for
+            // lines contained in the child
+            // cells
+            for (unsigned int c = 0; c < cell->n_children(); ++c)
+              {
+                typename Triangulation<dim, spacedim>::cell_iterator child =
+                  cell->child(c);
+                for (unsigned int l = 0; l < ref_cell.n_lines(); ++l)
+                  --line_cell_count[child->line_index(l)];
+              }
+
+            // for the quad delete the inner vertex and lines
+            if (ref_cell.is_hyper_cube())
+              {
+                triangulation
+                  .vertices_used[cell->child(0)->line(1)->vertex_index(1)] =
+                  false;
+
+                lines_to_delete.push_back(cell->child(0)->line(1));
+                lines_to_delete.push_back(cell->child(0)->line(3));
+                lines_to_delete.push_back(cell->child(3)->line(0));
+                lines_to_delete.push_back(cell->child(3)->line(2));
+              }
+            else
+              {
+                // for the tri delete the inner lines
+                lines_to_delete.push_back(cell->child(3)->line(0));
+                lines_to_delete.push_back(cell->child(3)->line(1));
+                lines_to_delete.push_back(cell->child(3)->line(2));
+              }
+
+            // invalidate children
+            for (unsigned int child = 0; child < cell->n_children(); ++child)
+              {
+                cell->child(child)->clear_user_data();
+                cell->child(child)->clear_user_flag();
+                cell->child(child)->clear_used_flag();
+              }
+
+
+            // delete pointer to children
+            cell->clear_children();
+            cell->clear_refinement_case();
+            cell->clear_user_flag();
+
+            // look at the refinement of outer
+            // lines. if nobody needs those
+            // anymore we can add them to the
+            // list of lines to be deleted.
+            for (unsigned int line_no = 0; line_no < ref_cell.n_lines();
+                 ++line_no)
+              {
+                typename Triangulation<dim, spacedim>::line_iterator line =
+                  cell->line(line_no);
+
+                if (line->has_children())
+                  {
+                    // if one of the cell counters is
+                    // zero, the other has to be as well
+
+                    Assert((line_cell_count[line->child_index(0)] == 0 &&
+                            line_cell_count[line->child_index(1)] == 0) ||
+                             (line_cell_count[line->child_index(0)] > 0 &&
+                              line_cell_count[line->child_index(1)] > 0),
+                           ExcInternalError());
+
+                    if (line_cell_count[line->child_index(0)] == 0)
+                      {
+                        for (unsigned int c = 0; c < 2; ++c)
+                          Assert(!line->child(c)->has_children(),
+                                 ExcInternalError());
+
+                        // we may delete the line's
+                        // children and the middle vertex
+                        // as no cell references them
+                        // anymore
+                        triangulation
+                          .vertices_used[line->child(0)->vertex_index(1)] =
+                          false;
+
+                        lines_to_delete.push_back(line->child(0));
+                        lines_to_delete.push_back(line->child(1));
+
+                        line->clear_children();
+                      }
+                  }
+              }
+
+            // finally, delete unneeded lines
+
+            // clear user pointers, to avoid that
+            // they may appear at unwanted places
+            // later on...
+            // same for user flags, then finally
+            // delete the lines
+            typename std::vector<
+              typename Triangulation<dim, spacedim>::line_iterator>::iterator
+              line    = lines_to_delete.begin(),
+              endline = lines_to_delete.end();
+            for (; line != endline; ++line)
+              {
+                (*line)->clear_user_data();
+                (*line)->clear_user_flag();
+                (*line)->clear_used_flag();
+              }
+          }
+        else if constexpr (dim == 3)
+          {
+            Assert(line_cell_count.size() == triangulation.n_raw_lines(),
+                   ExcInternalError());
+            Assert(quad_cell_count.size() == triangulation.n_raw_quads(),
+                   ExcInternalError());
+
+            const auto ref_cell = cell->reference_cell();
+
+            // for tetrahedra, the refinement case stores the choice of the
+            // interior diagonal (1-3), all other cells are refined
+            // isotropically
+            if (ref_cell.is_simplex())
+              Assert(cell->refinement_case() !=
+                       RefinementCase<dim>::no_refinement,
+                     ExcInternalError());
+            else
+              Assert(cell->refinement_case() ==
+                       RefinementCase<dim>::isotropic_refinement,
+                     ExcInternalError());
+
+            // vectors to hold all lines and quads which
+            // may be deleted
+            std::vector<typename Triangulation<dim, spacedim>::line_iterator>
+              lines_to_delete(0);
+            std::vector<typename Triangulation<dim, spacedim>::quad_iterator>
+              quads_to_delete(0);
+
+            // n_lines*n_children_of_lines(=2)+
+            // n_faces*n_lines_in_face(quad=4,tri=3) + new_lines_for_refinement
+            // (at most the numbers of hexahedra)
+            lines_to_delete.reserve(12 * 2 + 6 * 4 + 6);
+            // n_faces * n_children_per_face + new_inner_faces_for_refinement
+            // (at most 13 inner faces for pyramids)
+            quads_to_delete.reserve(6 * 4 + 13);
+
+            // now we decrease the counters for lines and
+            // quads contained in the child cells
+            for (unsigned int c = 0; c < cell->n_children(); ++c)
+              {
+                typename Triangulation<dim, spacedim>::cell_iterator child =
+                  cell->child(c);
+
+                const auto line_indices = TriaAccessorImplementation::
+                  Implementation::get_line_indices_of_cell(*child);
+
+                // the children of pyramids have other types than the parent
+                for (const unsigned int l : child->line_indices())
+                  --line_cell_count[line_indices[l]];
+
+                for (const auto f : child->face_indices())
+                  --quad_cell_count[child->quad_index(f)];
+              }
+
+            //-------------------------------------
+            // delete interior quads and lines and the
+            // interior vertex for the hex
+
+            switch (ref_cell)
+              {
+                case ReferenceCells::Hexahedron:
+                  quads_to_delete.push_back(cell->child(0)->face(1));
+                  quads_to_delete.push_back(cell->child(2)->face(1));
+                  quads_to_delete.push_back(cell->child(4)->face(1));
+                  quads_to_delete.push_back(cell->child(6)->face(1));
+
+                  quads_to_delete.push_back(cell->child(0)->face(3));
+                  quads_to_delete.push_back(cell->child(1)->face(3));
+                  quads_to_delete.push_back(cell->child(4)->face(3));
+                  quads_to_delete.push_back(cell->child(5)->face(3));
+
+                  quads_to_delete.push_back(cell->child(0)->face(5));
+                  quads_to_delete.push_back(cell->child(1)->face(5));
+                  quads_to_delete.push_back(cell->child(2)->face(5));
+                  quads_to_delete.push_back(cell->child(3)->face(5));
+
+                  lines_to_delete.push_back(cell->child(0)->line(5));
+                  lines_to_delete.push_back(cell->child(0)->line(7));
+                  lines_to_delete.push_back(cell->child(0)->line(11));
+                  lines_to_delete.push_back(cell->child(7)->line(0));
+                  lines_to_delete.push_back(cell->child(7)->line(2));
+                  lines_to_delete.push_back(cell->child(7)->line(8));
+                  // delete the vertex which will not
+                  // be needed anymore. This vertex
+                  // is the vertex at the heart of
+                  // this cell, which is the sixth of
+                  // the first child
+                  triangulation.vertices_used[cell->child(0)->vertex_index(7)] =
+                    false;
+                  break;
+
+                case ReferenceCells::Tetrahedron:
+                case ReferenceCells::Pyramid:
+                case ReferenceCells::Wedge:
+                  {
+                    // the inner faces and lines are the ones of the children
+                    // that are not children of the faces of the cell or lines
+                    // of these. tetrahedra: the 8 faces of the inner
+                    // octahedron's tetrahedra and the cut line. pyramids: the
+                    // 13 faces between the children and the 4 lines from the
+                    // center of the base to the middles of the upper lines.
+                    // wedges: the 3+3 quadrilaterals
+                    // between the corner children and the middle child of
+                    // each layer, the 4 triangles between the layers and the
+                    // 3 inner lines of these triangles. there is no inner
+                    // vertex.
+                    std::set<unsigned int> outer_quads, outer_lines;
+                    for (const unsigned int f : cell->face_indices())
+                      for (unsigned int c = 0; c < cell->face(f)->n_children();
+                           ++c)
+                        {
+                          const auto face_child = cell->face(f)->child(c);
+                          outer_quads.insert(face_child->index());
+                          for (const unsigned int l :
+                               face_child->line_indices())
+                            outer_lines.insert(face_child->line_index(l));
+                        }
+
+                    std::set<unsigned int> inner_quads, inner_lines;
+                    for (unsigned int c = 0; c < cell->n_children(); ++c)
+                      {
+                        const auto child = cell->child(c);
+                        for (const unsigned int f : child->face_indices())
+                          if (outer_quads.count(child->quad_index(f)) == 0 &&
+                              inner_quads.insert(child->quad_index(f)).second)
+                            quads_to_delete.push_back(child->face(f));
+                        for (const unsigned int l : child->line_indices())
+                          if (outer_lines.count(child->line_index(l)) == 0 &&
+                              inner_lines.insert(child->line_index(l)).second)
+                            lines_to_delete.push_back(child->line(l));
+                      }
+                    AssertDimension(quads_to_delete.size(),
+                                    ref_cell == ReferenceCells::Tetrahedron ?
+                                      8 :
+                                      (ref_cell == ReferenceCells::Pyramid ?
+                                         13 :
+                                         10));
+                    AssertDimension(lines_to_delete.size(),
+                                    ref_cell == ReferenceCells::Tetrahedron ?
+                                      1 :
+                                      (ref_cell == ReferenceCells::Pyramid ?
+                                         4 :
+                                         3));
+                  }
+                  break;
+
+                default:
+                  DEAL_II_ASSERT_UNREACHABLE();
+                  break;
+              }
+
+            // invalidate children
+            for (unsigned int child = 0; child < cell->n_children(); ++child)
+              {
+                cell->child(child)->clear_user_data();
+                cell->child(child)->clear_user_flag();
+
+                for (const auto f : cell->child(child)->face_indices())
+                  // set flags denoting deviations from standard orientation of
+                  // faces back to initialization values
+                  cell->child(child)->set_combined_face_orientation(
+                    f, numbers::default_geometric_orientation);
+
+                cell->child(child)->clear_used_flag();
+              }
+
+            // delete pointer to children
+            cell->clear_children();
+            cell->clear_refinement_case();
+            cell->clear_user_flag();
+
+            // so far we only looked at inner faces,
+            // lines and vertices. Now we have to
+            // consider outer ones as well. here, we have
+            // to check, whether there are other cells
+            // still needing these objects. otherwise we
+            // can delete them. first for faces (and
+            // their inner lines).
+
+            for (const unsigned int face_no : cell->face_indices())
+              {
+                typename Triangulation<dim, spacedim>::quad_iterator quad =
+                  cell->face(face_no);
+
+                // if one of the cell counters is
+                // zero, the others have to be as
+                // well
+                for (unsigned int i = 1;
+                     i < quad->reference_cell().n_isotropic_children();
+                     ++i)
+                  {
+                    if (quad_cell_count[quad->child_index(0)] == 0)
+                      Assert(quad_cell_count[quad->child_index(i)] == 0,
+                             ExcInternalError());
+                    else
+                      Assert(quad_cell_count[quad->child_index(i)] > 0,
+                             ExcInternalError());
+                  }
+
+                if (quad_cell_count[quad->child_index(0)] == 0)
+                  {
+                    // we may delete the quad's
+                    // children, the inner lines
+                    // and the middle vertex as no
+                    // cell references them anymore
+                    if (quad->reference_cell().is_hyper_cube())
+                      {
+                        lines_to_delete.push_back(quad->child(0)->line(1));
+                        lines_to_delete.push_back(quad->child(3)->line(0));
+                        lines_to_delete.push_back(quad->child(0)->line(3));
+                        lines_to_delete.push_back(quad->child(3)->line(2));
+
+                        triangulation
+                          .vertices_used[quad->child(0)->vertex_index(3)] =
+                          false;
+                      }
+                    else
+                      {
+                        lines_to_delete.push_back(quad->child(3)->line(0));
+                        lines_to_delete.push_back(quad->child(3)->line(1));
+                        lines_to_delete.push_back(quad->child(3)->line(2));
+                      }
+
+                    for (unsigned int child = 0; child < quad->n_children();
+                         ++child)
+                      {
+                        quads_to_delete.push_back(quad->child(child));
+                      }
+                    quad->clear_children();
+                    quad->clear_refinement_case();
+                  }
+              }
+
+            // now we repeat a similar procedure
+            // for the outer lines of this cell.
+
+            // if in debug mode: check that each
+            // of the lines for which we consider
+            // deleting the children in fact has
+            // children (the bits/coarsening_3d
+            // test tripped over this initially)
+            for (unsigned int line_no = 0; line_no < cell->n_lines(); ++line_no)
+              {
+                typename Triangulation<dim, spacedim>::line_iterator line =
+                  cell->line(line_no);
+
+                if (line->has_children())
+                  {
+                    // if one of the cell counters is
+                    // zero, the other has to be as well
+                    Assert((line_cell_count[line->child_index(0)] == 0 &&
+                            line_cell_count[line->child_index(1)] == 0) ||
+                             (line_cell_count[line->child_index(0)] > 0 &&
+                              line_cell_count[line->child_index(1)] > 0),
+                           ExcInternalError());
+
+                    if (line_cell_count[line->child_index(0)] == 0)
+                      {
+                        for (unsigned int c = 0; c < 2; ++c)
+                          Assert(!line->child(c)->has_children(),
+                                 ExcInternalError());
+
+                        // we may delete the line's
+                        // children and the middle vertex
+                        // as no cell references them
+                        // anymore
+                        triangulation
+                          .vertices_used[line->child(0)->vertex_index(1)] =
+                          false;
+
+                        lines_to_delete.push_back(line->child(0));
+                        lines_to_delete.push_back(line->child(1));
+
+                        line->clear_children();
+                      }
+                  }
+              }
+
+            // finally, delete unneeded quads and lines
+
+            // clear user pointers, to avoid that
+            // they may appear at unwanted places
+            // later on...
+            // same for user flags, then finally
+            // delete the quads and lines
+            typename std::vector<
+              typename Triangulation<dim, spacedim>::line_iterator>::iterator
+              line    = lines_to_delete.begin(),
+              endline = lines_to_delete.end();
+            for (; line != endline; ++line)
+              {
+                (*line)->clear_user_data();
+                (*line)->clear_user_flag();
+                (*line)->clear_used_flag();
+              }
+
+            typename std::vector<
+              typename Triangulation<dim, spacedim>::quad_iterator>::iterator
+              quad    = quads_to_delete.begin(),
+              endquad = quads_to_delete.end();
+            for (; quad != endquad; ++quad)
+              {
+                (*quad)->clear_user_data();
+                (*quad)->clear_children();
+                (*quad)->clear_refinement_case();
+                (*quad)->clear_user_flag();
+                // the refinement of faces only sets the orientations of
+                // some lines of the new faces and relies on the default
+                // orientation of the others, so reset them for the reuse
+                // of this face
+                for (const unsigned int l : (*quad)->line_indices())
+                  (*quad)->set_line_orientation(
+                    l, numbers::default_geometric_orientation);
+                // new faces in the interior of a refined cell reset all
+                // their line orientations before their type is set, which
+                // requires the type of a free face to be the one of a newly
+                // allocated face, i.e., a quadrilateral
+                triangulation.faces->set_quad_type(
+                  (*quad)->index(), ReferenceCells::Quadrilateral);
+                (*quad)->clear_used_flag();
+              }
+          }
+        else
+          DEAL_II_NOT_IMPLEMENTED();
       }
 
       template <int dim, int spacedim>
@@ -12968,11 +13512,51 @@ namespace internal
       template <int dim, int spacedim>
       static bool
       coarsening_allowed(
-        const typename Triangulation<dim, spacedim>::cell_iterator &)
+        const typename Triangulation<dim, spacedim>::cell_iterator &cell)
       {
-        AssertThrow(false, ExcNotImplemented());
+        // in 1d, coarsening is always allowed since we don't enforce
+        // the 2:1 constraint there
+        if (dim == 1)
+          return true;
 
-        return false;
+        Assert(cell->has_children(), ExcInternalError());
+
+        // coarsening is only allowed if it does not violate the 2:1 rule: no
+        // neighbor of a child may be refined (or be flagged for refinement)
+        // unless its children are coarsened as well
+        for (unsigned int c = 0; c < cell->n_children(); c++)
+          {
+            const typename Triangulation<dim, spacedim>::cell_iterator
+              child_cell = cell->child(c);
+            // Loop over faces (of the child, whose type differs from the
+            // parent's for pyramids)
+            for (unsigned int n = 0; n < child_cell->n_faces(); n++)
+              {
+                if (child_cell->at_boundary(n))
+                  continue;
+
+                if (!child_cell->neighbor_is_coarser(n))
+                  {
+                    const typename Triangulation<dim, spacedim>::cell_iterator
+                      child_neighbor = child_cell->neighbor(n);
+
+                    // if the neighbor of the child will be coarsened then we
+                    // also can be coarsend
+                    if (child_neighbor->has_children())
+                      for (unsigned int i = 0; i < child_neighbor->n_children();
+                           ++i)
+                        if (!(child_neighbor->child(i)->is_active() &&
+                              child_neighbor->child(i)->coarsen_flag_set()))
+                          return false;
+
+                    // the same applies, if the neighbors children are not
+                    // refined but will be after refinement
+                    if (child_neighbor->refine_flag_set())
+                      return false;
+                  }
+              }
+          }
+        return true;
       }
     };
   } // namespace TriangulationImplementation
@@ -17544,8 +18128,7 @@ namespace
     // refined or all but one will be and the cell is in the interior
     // of the domain
     if (count == n_neighbors ||
-        (count >= n_neighbors - 1 &&
-         n_neighbors == cell->n_faces()))
+        (count >= n_neighbors - 1 && n_neighbors == cell->n_faces()))
       {
         for (unsigned int c = 0; c < cell->n_children(); ++c)
           cell->child(c)->clear_coarsen_flag();

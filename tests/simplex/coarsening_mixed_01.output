@@ -1,0 +1,71 @@
+
+DEAL:tetrahedra::coarse mesh: 48 cells, 23 vertices, 90 lines, 116 faces, 1 levels
+DEAL:tetrahedra::160 cells, 82 vertices, 401 lines, 480 faces, 2 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::685 cells, 296 vertices, 1525 lines, 1908 faces, 3 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::3478 cells, 1155 vertices, 6696 lines, 9172 faces, 4 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::685 cells, 296 vertices, 1525 lines, 1908 faces, 3 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::160 cells, 82 vertices, 401 lines, 480 faces, 2 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::48 cells, 23 vertices, 90 lines, 116 faces, 1 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::back at the coarse mesh: yes
+DEAL:tetrahedra::384 cells, 113 vertices, 666 lines, 964 faces, 2 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:tetrahedra::3072 cells, 689 vertices, 4746 lines, 7428 faces, 3 levels, volume 2.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::coarse mesh: 16 cells, 27 vertices, 66 lines, 56 faces, 1 levels
+DEAL:wedges::58 cells, 87 vertices, 272 lines, 228 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::240 cells, 282 vertices, 988 lines, 896 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::1178 cells, 1084 vertices, 4106 lines, 4076 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::240 cells, 282 vertices, 988 lines, 896 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::58 cells, 87 vertices, 272 lines, 228 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::16 cells, 27 vertices, 66 lines, 56 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::back at the coarse mesh: yes
+DEAL:wedges::128 cells, 125 vertices, 446 lines, 440 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges::1024 cells, 729 vertices, 2966 lines, 3256 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::coarse mesh: 12 cells, 27 vertices, 60 lines, 46 faces, 1 levels
+DEAL:hexahedra and wedges::40 cells, 72 vertices, 203 lines, 162 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::173 cells, 274 vertices, 863 lines, 712 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::796 cells, 1068 vertices, 3548 lines, 3098 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::173 cells, 274 vertices, 863 lines, 712 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::40 cells, 72 vertices, 203 lines, 162 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::12 cells, 27 vertices, 60 lines, 46 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::back at the coarse mesh: yes
+DEAL:hexahedra and wedges::96 cells, 125 vertices, 400 lines, 358 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:hexahedra and wedges::768 cells, 729 vertices, 2632 lines, 2630 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::coarse mesh: 32 cells, 27 vertices, 82 lines, 88 faces, 1 levels
+DEAL:wedges below tetrahedra::109 cells, 85 vertices, 331 lines, 346 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::466 cells, 300 vertices, 1297 lines, 1432 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::2419 cells, 1157 vertices, 5586 lines, 6854 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::466 cells, 300 vertices, 1297 lines, 1432 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::109 cells, 85 vertices, 331 lines, 346 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::32 cells, 27 vertices, 82 lines, 88 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::back at the coarse mesh: yes
+DEAL:wedges below tetrahedra::256 cells, 125 vertices, 574 lines, 712 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:wedges below tetrahedra::2048 cells, 729 vertices, 3926 lines, 5384 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::coarse mesh: 48 cells, 35 vertices, 118 lines, 132 faces, 1 levels
+DEAL:pyramid mesh 0::192 cells, 139 vertices, 590 lines, 628 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::913 cells, 530 vertices, 2462 lines, 2779 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::5255 cells, 2176 vertices, 11549 lines, 14643 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::913 cells, 530 vertices, 2462 lines, 2779 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::192 cells, 139 vertices, 590 lines, 628 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::48 cells, 35 vertices, 118 lines, 132 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::back at the coarse mesh: yes
+DEAL:pyramid mesh 0::480 cells, 189 vertices, 978 lines, 1284 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 0::4416 cells, 1241 vertices, 7690 lines, 11172 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::coarse mesh: 28 cells, 31 vertices, 86 lines, 84 faces, 1 levels
+DEAL:pyramid mesh 1::114 cells, 108 vertices, 398 lines, 392 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::526 cells, 418 vertices, 1672 lines, 1719 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::2905 cells, 1713 vertices, 7641 lines, 8722 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::526 cells, 418 vertices, 1672 lines, 1719 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::114 cells, 108 vertices, 398 lines, 392 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::28 cells, 31 vertices, 86 lines, 84 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::back at the coarse mesh: yes
+DEAL:pyramid mesh 1::272 cells, 157 vertices, 666 lines, 780 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 1::2464 cells, 985 vertices, 4994 lines, 6588 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::coarse mesh: 52 cells, 31 vertices, 110 lines, 132 faces, 1 levels
+DEAL:pyramid mesh 2::192 cells, 119 vertices, 523 lines, 583 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::842 cells, 429 vertices, 2084 lines, 2463 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::4645 cells, 1714 vertices, 9504 lines, 12560 faces, 4 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::842 cells, 429 vertices, 2084 lines, 2463 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::192 cells, 119 vertices, 523 lines, 583 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::52 cells, 31 vertices, 110 lines, 132 faces, 1 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::back at the coarse mesh: yes
+DEAL:pyramid mesh 2::456 cells, 157 vertices, 854 lines, 1176 faces, 2 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
+DEAL:pyramid mesh 2::3888 cells, 985 vertices, 6374 lines, 9600 faces, 3 levels, volume 8.00000, bad cells 0, twisted faces 0, wrong children 0
