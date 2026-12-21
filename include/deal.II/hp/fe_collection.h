@@ -21,6 +21,8 @@
 
 #include <deal.II/hp/collection.h>
 
+#include <deal.II/lac/full_matrix.h>
+
 #include <memory>
 #include <set>
 
@@ -537,6 +539,62 @@ namespace hp
                                const unsigned int            codim = 0) const;
 
     /**
+     * Return the index of the element of this collection that corresponds on
+     * cells of type @p reference_cell to the element with index @p fe_index:
+     * @p fe_index itself if that element is defined on @p reference_cell,
+     * otherwise the first element on @p reference_cell with the same degree,
+     * number of components and conformity.
+     *
+     * This is used for cells whose children have other reference cells than
+     * the cell itself (pyramids are refined into pyramids and tetrahedra):
+     * the children get the element corresponding to the one of their parent,
+     * and vice versa when they are coarsened.
+     */
+    unsigned int
+    equivalent_fe_index_on_reference_cell(
+      const unsigned int        fe_index,
+      const ReferenceCell<dim> &reference_cell) const;
+
+    /**
+     * Return the matrix that transfers the element with index
+     * @p parent_fe_index on a cell refined with @p refinement_case to the
+     * element with index @p child_fe_index on its child @p child, for
+     * children whose reference cell differs from the one of their parent (see
+     * equivalent_fe_index_on_reference_cell()). The matrix has as many rows
+     * as the child element has DoFs. For continuous elements, it evaluates
+     * the parent's shape functions at the support points of the child element,
+     * like FiniteElement::get_prolongation_matrix() does for children of the
+     * same type; for discontinuous elements, it is the $L_2$ projection onto
+     * the child element. The matrices are computed on first use and cached.
+     *
+     * @note Only implemented for elements with support points (and, for
+     * discontinuous elements, scalar ones) and for children that are affine
+     * images of their reference cells inside the reference cell of the
+     * parent.
+     */
+    const FullMatrix<double> &
+    get_child_prolongation_matrix(
+      const unsigned int         parent_fe_index,
+      const unsigned int         child_fe_index,
+      const unsigned int         child,
+      const RefinementCase<dim> &refinement_case) const;
+
+    /**
+     * Like get_child_prolongation_matrix(), but in the other direction, like
+     * FiniteElement::get_restriction_matrix(). For continuous elements, the
+     * row of a support point of the parent element that lies in the child
+     * contains the values of the child's shape functions there, all other
+     * rows are zero. For discontinuous elements, the matrices of all children
+     * add up to the $L_2$ projection onto the parent element.
+     */
+    const FullMatrix<double> &
+    get_child_restriction_matrix(
+      const unsigned int         parent_fe_index,
+      const unsigned int         child_fe_index,
+      const unsigned int         child,
+      const RefinementCase<dim> &refinement_case) const;
+
+    /**
      * @}
      */
 
@@ -850,6 +908,24 @@ namespace hp
      */
 
   private:
+    /**
+     * The matrices of get_child_prolongation_matrix() and
+     * get_child_restriction_matrix(), created on first use.
+     */
+    struct ChildTransferMatrices;
+    mutable std::shared_ptr<ChildTransferMatrices> child_transfer_matrices;
+
+    /**
+     * The implementation of get_child_prolongation_matrix() and
+     * get_child_restriction_matrix().
+     */
+    const FullMatrix<double> &
+    get_child_transfer_matrix(const unsigned int         parent_fe_index,
+                              const unsigned int         child_fe_index,
+                              const unsigned int         child,
+                              const RefinementCase<dim> &refinement_case,
+                              const bool                 restriction) const;
+
     /**
      * A linear mapping collection for all reference cell types of each index
      * of this object.

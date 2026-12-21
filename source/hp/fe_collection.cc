@@ -12,13 +12,22 @@
 
 
 #include <deal.II/base/memory_consumption.h>
+#include <deal.II/base/quadrature.h>
+
+#include <deal.II/grid/grid_generator.h>
+#include <deal.II/grid/tria.h>
+#include <deal.II/grid/tria_accessor.h>
+#include <deal.II/grid/tria_iterator.h>
 
 #include <deal.II/hp/fe_collection.h>
 #include <deal.II/hp/mapping_collection.h>
 
 #include <deque>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <set>
+#include <tuple>
 
 
 
@@ -865,6 +874,375 @@ namespace hp
                         "the appropriate mask should be."));
 
     return mask;
+  }
+
+
+
+  template <int dim, int spacedim>
+  struct FECollection<dim, spacedim>::ChildTransferMatrices
+  {
+    std::mutex mutex;
+
+    // (parent FE index, child FE index, child, refinement case, restriction)
+    std::map<
+      std::tuple<unsigned int, unsigned int, unsigned int, std::uint8_t, bool>,
+      FullMatrix<double>>
+      matrices;
+  };
+
+
+
+  namespace
+  {
+    /**
+     * The affine map x = origin + A (y - reference_origin) from the reference
+     * cell of a child to the reference cell of its parent, determined by the
+     * vertices 0, ..., dim-1 and the last vertex of the child.
+     */
+    template <int dim>
+    struct ChildMap
+    {
+      ReferenceCell<dim> reference_cell;
+      Point<dim>         origin;
+      Point<dim>         reference_origin;
+      Tensor<2, dim>     A;
+      Tensor<2, dim>     A_inverse;
+
+      Point<dim>
+      to_parent(const Point<dim> &y) const
+      {
+        return origin + A * (y - reference_origin);
+      }
+
+      Point<dim>
+      to_child(const Point<dim> &x) const
+      {
+        return reference_origin + A_inverse * (x - origin);
+      }
+    };
+
+
+
+    template <int dim>
+    ChildMap<dim>
+    make_child_map(const ReferenceCell<dim>      &reference_cell,
+                   const std::vector<Point<dim>> &vertices)
+    {
+      ChildMap<dim> map;
+      map.reference_cell = reference_cell;
+
+      std::array<unsigned int, dim + 1> v;
+      for (unsigned int d = 0; d < dim; ++d)
+        v[d] = d;
+      v[dim] = reference_cell.n_vertices() - 1;
+
+      Tensor<2, dim> Y, X;
+      map.reference_origin = reference_cell.vertex(v[0]);
+      map.origin           = vertices[v[0]];
+      for (unsigned int d = 0; d < dim; ++d)
+        for (unsigned int e = 0; e < dim; ++e)
+          {
+            Y[e][d] =
+              reference_cell.vertex(v[d + 1])[e] - map.reference_origin[e];
+            X[e][d] = vertices[v[d + 1]][e] - map.origin[e];
+          }
+      map.A         = X * invert(Y);
+      map.A_inverse = invert(map.A);
+
+      for (unsigned int i = 0; i < reference_cell.n_vertices(); ++i)
+        AssertThrow(
+          map.to_parent(reference_cell.vertex(i)).distance(vertices[i]) < 1e-12,
+          ExcMessage("The children must be affine images of their "
+                     "reference cells."));
+      return map;
+    }
+
+
+
+    /**
+     * The children of the reference cell @p reference_cell refined with
+     * @p refinement_case, as affine maps from their reference cells.
+     */
+    template <int dim>
+    std::vector<ChildMap<dim>>
+    compute_children(const ReferenceCell<dim>  &reference_cell,
+                     const RefinementCase<dim> &refinement_case)
+    {
+      Triangulation<dim> tria;
+      GridGenerator::reference_cell(tria, reference_cell);
+      const auto cell = tria.begin_active();
+      cell->set_refine_flag(refinement_case);
+      tria.execute_coarsening_and_refinement();
+
+      std::vector<ChildMap<dim>> children;
+      for (unsigned int c = 0; c < cell->n_children(); ++c)
+        {
+          std::vector<Point<dim>> vertices;
+          for (const unsigned int v : cell->child(c)->vertex_indices())
+            vertices.push_back(cell->child(c)->vertex(v));
+          children.push_back(
+            make_child_map(cell->child(c)->reference_cell(), vertices));
+        }
+      return children;
+    }
+
+
+
+    template <int dim, int spacedim>
+    FullMatrix<double>
+    compute_child_transfer_matrix(const FiniteElement<dim, spacedim> &parent_fe,
+                                  const FiniteElement<dim, spacedim> &child_fe,
+                                  const ChildMap<dim>                &child_map,
+                                  const bool restriction)
+    {
+      AssertThrow(parent_fe.has_support_points() &&
+                    child_fe.has_support_points(),
+                  ExcMessage("The transfer between cells and children of "
+                             "other types is only implemented for elements "
+                             "with support points."));
+      AssertThrow(child_fe.reference_cell() == child_map.reference_cell,
+                  ExcInternalError());
+      AssertDimension(parent_fe.n_components(), child_fe.n_components());
+
+      if (parent_fe.restriction_is_additive(0))
+        {
+          // Discontinuous elements: the L2 projections between the parent
+          // and the child (the restriction matrices of the children add up to
+          // the L2 projection onto the parent). With the affine map
+          // x = F(y) of the reference child into the reference parent and
+          // B(j,i) = int_child phi_j^child(y) phi_i^parent(F(y)) dy:
+          // prolongation M_child^{-1} B, restriction
+          // |det A| M_parent^{-1} B^T.
+          AssertThrow(parent_fe.n_components() == 1,
+                      ExcMessage("The transfer between cells and children "
+                                 "of other types is only implemented for "
+                                 "scalar discontinuous elements."));
+          for (unsigned int i = 0; i < parent_fe.n_dofs_per_cell(); ++i)
+            AssertThrow(parent_fe.restriction_is_additive(i),
+                        ExcMessage("Elements with both additive and "
+                                   "non-additive restriction are not "
+                                   "supported."));
+
+          // the shape functions on pyramids are rational: use a few more
+          // points than needed for the product of two polynomials
+          const unsigned int n_points =
+            std::max(parent_fe.degree, child_fe.degree) + 2;
+          const Quadrature<dim> q_child =
+            child_map.reference_cell.get_gauss_type_quadrature(n_points);
+          const Quadrature<dim> q_parent =
+            parent_fe.reference_cell().get_gauss_type_quadrature(n_points);
+          const unsigned int n_p = parent_fe.n_dofs_per_cell();
+          const unsigned int n_c = child_fe.n_dofs_per_cell();
+
+          FullMatrix<double> B(n_c, n_p), mass_child(n_c, n_c),
+            mass_parent(n_p, n_p);
+          std::vector<double> phi_c(n_c), phi_p(n_p);
+          for (unsigned int q = 0; q < q_child.size(); ++q)
+            {
+              const Point<dim> x = child_map.to_parent(q_child.point(q));
+              for (unsigned int j = 0; j < n_c; ++j)
+                phi_c[j] = child_fe.shape_value(j, q_child.point(q));
+              for (unsigned int i = 0; i < n_p; ++i)
+                phi_p[i] = parent_fe.shape_value(i, x);
+              for (unsigned int j = 0; j < n_c; ++j)
+                {
+                  for (unsigned int i = 0; i < n_p; ++i)
+                    B(j, i) += phi_c[j] * phi_p[i] * q_child.weight(q);
+                  for (unsigned int k = 0; k < n_c; ++k)
+                    mass_child(j, k) += phi_c[j] * phi_c[k] * q_child.weight(q);
+                }
+            }
+          for (unsigned int q = 0; q < q_parent.size(); ++q)
+            {
+              for (unsigned int i = 0; i < n_p; ++i)
+                phi_p[i] = parent_fe.shape_value(i, q_parent.point(q));
+              for (unsigned int i = 0; i < n_p; ++i)
+                for (unsigned int k = 0; k < n_p; ++k)
+                  mass_parent(i, k) += phi_p[i] * phi_p[k] * q_parent.weight(q);
+            }
+
+          if (!restriction)
+            {
+              mass_child.gauss_jordan();
+              FullMatrix<double> matrix(n_c, n_p);
+              mass_child.mmult(matrix, B);
+              return matrix;
+            }
+          else
+            {
+              mass_parent.gauss_jordan();
+              FullMatrix<double> matrix(n_p, n_c);
+              mass_parent.mTmult(matrix, B);
+              matrix *= std::abs(determinant(child_map.A));
+              return matrix;
+            }
+        }
+
+      if (!restriction)
+        {
+          // evaluate the parent's shape functions at the child's support
+          // points
+          FullMatrix<double> matrix(child_fe.n_dofs_per_cell(),
+                                    parent_fe.n_dofs_per_cell());
+          for (unsigned int j = 0; j < child_fe.n_dofs_per_cell(); ++j)
+            {
+              const Point<dim> x =
+                child_map.to_parent(child_fe.get_unit_support_points()[j]);
+              const unsigned int component =
+                child_fe.system_to_component_index(j).first;
+              for (unsigned int i = 0; i < parent_fe.n_dofs_per_cell(); ++i)
+                if (parent_fe.system_to_component_index(i).first == component)
+                  {
+                    double value =
+                      parent_fe.shape_value_component(i, x, component);
+                    // remove round-off, as FE_Q does
+                    if (std::fabs(value) < 1e-13)
+                      value = 0;
+                    else if (std::fabs(value - 1) < 1e-13)
+                      value = 1;
+                    matrix(j, i) = value;
+                  }
+            }
+          return matrix;
+        }
+      else
+        {
+          // evaluate the child's shape functions at the parent's support
+          // points in the child
+          FullMatrix<double> matrix(parent_fe.n_dofs_per_cell(),
+                                    child_fe.n_dofs_per_cell());
+          for (unsigned int i = 0; i < parent_fe.n_dofs_per_cell(); ++i)
+            {
+              const Point<dim> y =
+                child_map.to_child(parent_fe.get_unit_support_points()[i]);
+              if (!child_map.reference_cell.contains_point(y, 1e-10))
+                continue;
+              const unsigned int component =
+                parent_fe.system_to_component_index(i).first;
+              for (unsigned int j = 0; j < child_fe.n_dofs_per_cell(); ++j)
+                if (child_fe.system_to_component_index(j).first == component)
+                  {
+                    double value =
+                      child_fe.shape_value_component(j, y, component);
+                    // remove round-off, as FE_Q does, so that rows of support
+                    // points outside the child stay exactly zero
+                    if (std::fabs(value) < 1e-13)
+                      value = 0;
+                    else if (std::fabs(value - 1) < 1e-13)
+                      value = 1;
+                    matrix(i, j) = value;
+                  }
+            }
+          return matrix;
+        }
+    }
+  } // namespace
+
+
+
+  template <int dim, int spacedim>
+  unsigned int
+  FECollection<dim, spacedim>::equivalent_fe_index_on_reference_cell(
+    const unsigned int        fe_index,
+    const ReferenceCell<dim> &reference_cell) const
+  {
+    AssertIndexRange(fe_index, this->size());
+    const FiniteElement<dim, spacedim> &fe = (*this)[fe_index];
+    if (fe.reference_cell() == reference_cell)
+      return fe_index;
+
+    for (unsigned int i = 0; i < this->size(); ++i)
+      {
+        const FiniteElement<dim, spacedim> &other = (*this)[i];
+        if (other.reference_cell() == reference_cell &&
+            other.degree == fe.degree &&
+            other.n_components() == fe.n_components() &&
+            other.conforming_space == fe.conforming_space)
+          return i;
+      }
+
+    AssertThrow(false,
+                ExcMessage("The collection contains no element on " +
+                           reference_cell.to_string() +
+                           " that corresponds to element " +
+                           std::to_string(fe_index) + " (" + fe.get_name() +
+                           "), i.e., with the same degree, number of "
+                           "components and conformity."));
+    return numbers::invalid_unsigned_int;
+  }
+
+
+
+  template <int dim, int spacedim>
+  const FullMatrix<double> &
+  FECollection<dim, spacedim>::get_child_prolongation_matrix(
+    const unsigned int         parent_fe_index,
+    const unsigned int         child_fe_index,
+    const unsigned int         child,
+    const RefinementCase<dim> &refinement_case) const
+  {
+    return get_child_transfer_matrix(
+      parent_fe_index, child_fe_index, child, refinement_case, false);
+  }
+
+
+
+  template <int dim, int spacedim>
+  const FullMatrix<double> &
+  FECollection<dim, spacedim>::get_child_restriction_matrix(
+    const unsigned int         parent_fe_index,
+    const unsigned int         child_fe_index,
+    const unsigned int         child,
+    const RefinementCase<dim> &refinement_case) const
+  {
+    return get_child_transfer_matrix(
+      parent_fe_index, child_fe_index, child, refinement_case, true);
+  }
+
+
+
+  template <int dim, int spacedim>
+  const FullMatrix<double> &
+  FECollection<dim, spacedim>::get_child_transfer_matrix(
+    const unsigned int         parent_fe_index,
+    const unsigned int         child_fe_index,
+    const unsigned int         child,
+    const RefinementCase<dim> &refinement_case,
+    const bool                 restriction) const
+  {
+    AssertIndexRange(parent_fe_index, this->size());
+    AssertIndexRange(child_fe_index, this->size());
+
+    {
+      static std::mutex           creation_mutex;
+      std::lock_guard<std::mutex> lock(creation_mutex);
+      if (child_transfer_matrices == nullptr)
+        child_transfer_matrices = std::make_shared<ChildTransferMatrices>();
+    }
+
+    std::lock_guard<std::mutex> lock(child_transfer_matrices->mutex);
+    const auto key = std::make_tuple(parent_fe_index,
+                                     child_fe_index,
+                                     child,
+                                     static_cast<std::uint8_t>(refinement_case),
+                                     restriction);
+    auto       it  = child_transfer_matrices->matrices.find(key);
+    if (it == child_transfer_matrices->matrices.end())
+      {
+        const FiniteElement<dim, spacedim> &parent_fe =
+          (*this)[parent_fe_index];
+        const std::vector<ChildMap<dim>> children =
+          compute_children(parent_fe.reference_cell(), refinement_case);
+        AssertIndexRange(child, children.size());
+        it = child_transfer_matrices->matrices
+               .emplace(key,
+                        compute_child_transfer_matrix(parent_fe,
+                                                      (*this)[child_fe_index],
+                                                      children[child],
+                                                      restriction))
+               .first;
+      }
+    return it->second;
   }
 
 

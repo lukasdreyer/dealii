@@ -1,0 +1,13 @@
+
+DEAL::FE_PyramidP<3>(1), mesh 0: refined to 192 cells, error 0.00000
+DEAL::FE_PyramidP<3>(1), mesh 0: coarsened to 48 cells, error 0.00000
+DEAL::FE_PyramidP<3>(1), mesh 1: refined to 114 cells, error 0.00000
+DEAL::FE_PyramidP<3>(1), mesh 1: coarsened to 28 cells, error 0.00000
+DEAL::FE_PyramidP<3>(1), mesh 2: refined to 192 cells, error 0.00000
+DEAL::FE_PyramidP<3>(1), mesh 2: coarsened to 52 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 0: refined to 192 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 0: coarsened to 48 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 1: refined to 114 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 1: coarsened to 28 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 2: refined to 192 cells, error 0.00000
+DEAL::FE_PyramidP<3>(2), mesh 2: coarsened to 52 cells, error 0.00000
