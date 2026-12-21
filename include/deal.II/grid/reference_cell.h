@@ -526,12 +526,17 @@ public:
    * For three spatial dimensions, the exact order of the children is laid
    * down in the general documentation of this class.
    *
-   * The <tt>face_orientation</tt> argument is meant exclusively for
-   * quadrilaterals and hexahedra at the moment. It determines how this function
-   * handles faces oriented in the standard and non-standard orientation. It
-   * represents a bit-code for the overall <tt>face_orientation</tt>,
-   * <tt>face_flip</tt> and <tt>face_rotation</tt> and defaults to the standard
-   * orientation. The concept of combined orientations is explained in this
+   * For tetrahedra, wedges, and pyramids (which are only refined
+   * isotropically), children 0 to 2 of a triangular face and all children of
+   * a quadrilateral face are the ones at the face vertex with the same index,
+   * and child 3 of a triangular face is the one in its middle.
+   *
+   * The <tt>combined_orientation</tt> argument determines how this function
+   * handles faces oriented in the standard and non-standard orientation:
+   * @p subface is the number of the child of the face (i.e., in the
+   * numbering of the face itself), and @p combined_orientation is the
+   * orientation of the face relative to the cell. The concept of combined
+   * orientations is explained in this
    * @ref GlossCombinedOrientation "glossary" entry.
    */
   unsigned int
@@ -3319,15 +3324,54 @@ ReferenceCell<dim>::child_cell_on_face(
     }
   else if constexpr (dim == 3)
     {
+      // The children of the faces in standard orientation (see
+      // new_isotropic_child_cell_vertices()). Children 0-2 of a triangle and
+      // all children of a quadrilateral lie at the face vertex with the same
+      // index, child 3 of a triangle is the one in the middle. For
+      // tetrahedra, the children at the faces do not depend on the choice of
+      // the interior diagonal.
+      static constexpr ndarray<unsigned int, 4, 4> tetrahedron_table = {
+        {/* face 0 */ {{0, 1, 2, 4}},
+         /* face 1 */ {{1, 0, 3, 5}},
+         /* face 2 */ {{0, 2, 3, 6}},
+         /* face 3 */ {{2, 1, 3, 7}}}};
+      static constexpr ndarray<unsigned int, 5, 4> pyramid_table = {
+        {/* face 0 */ {{0, 1, 2, 3}},
+         /* face 1 */ {{0, 2, 9, 4}},
+         /* face 2 */ {{3, 1, 9, 5}},
+         /* face 3 */ {{1, 0, 9, 6}},
+         /* face 4 */ {{2, 3, 9, 7}}}};
+      static constexpr ndarray<unsigned int, 5, 4> wedge_table = {
+        {/* face 0 */ {{1, 0, 2, 3}},
+         /* face 1 */ {{4, 5, 6, 7}},
+         /* face 2 */ {{0, 1, 4, 5}},
+         /* face 3 */ {{1, 2, 5, 6}},
+         /* face 4 */ {{2, 0, 6, 4}}}};
+
+      // The subface is numbered as a child of the face, so map it back to
+      // the face in standard orientation. This needs the inverse of the
+      // orientation, which differs from the orientation itself for the
+      // rotations of triangles. The middle child of a triangle stays.
+      const auto standard_subface = [&]() {
+        const ReferenceCell<dim - 1> face_reference_cell =
+          this->face_reference_cell(face);
+        if (face_reference_cell == ReferenceCells::Triangle && subface == 3)
+          return subface;
+        return standard_to_real_face_vertex(
+          subface,
+          face,
+          face_reference_cell.get_inverse_combined_orientation(
+            combined_orientation));
+      };
+
       switch (this->kind)
         {
           case ReferenceCells::Tetrahedron:
+            return tetrahedron_table[face][standard_subface()];
           case ReferenceCells::Pyramid:
+            return pyramid_table[face][standard_subface()];
           case ReferenceCells::Wedge:
-            {
-              DEAL_II_NOT_IMPLEMENTED();
-              break;
-            }
+            return wedge_table[face][standard_subface()];
           case ReferenceCells::Hexahedron:
             {
               const auto [face_orientation, face_rotation, face_flip] =
