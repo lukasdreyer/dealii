@@ -11,12 +11,14 @@
 // -----------------------------------------------------------------------------
 
 
+#include <deal.II/base/exception_macros.h>
+#include <deal.II/base/exceptions.h>
 #include <deal.II/base/logstream.h>
 #include <deal.II/base/memory_consumption.h>
 #include <deal.II/base/point.h>
 #include <deal.II/base/utilities.h>
 
-#include <deal.II/distributed/p4est_wrappers.h>
+#include <deal.II/distributed/amr.h>
 #include <deal.II/distributed/tria.h>
 
 #include <deal.II/grid/grid_tools.h>
@@ -24,14 +26,19 @@
 #include <deal.II/grid/tria_accessor.h>
 #include <deal.II/grid/tria_iterator.h>
 
+#include <mpi.h>
+
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <string>
+
 
 
 DEAL_II_NAMESPACE_OPEN
+
 
 
 namespace internal
@@ -152,7 +159,7 @@ namespace
     const std::vector<types::global_dof_index>
               &coarse_cell_to_p4est_tree_permutation,
     const bool set_vertex_info,
-    typename internal::p4est::types<dim>::connectivity *connectivity)
+    typename dealii::internal::amr::types<dim>::connectivity *connectivity)
   {
     // copy the vertices into the connectivity structure. the triangulation
     // exports the array of vertices, but some of the entries are sometimes
@@ -311,7 +318,7 @@ namespace
                      vertex_touch_count.end(),
                      &connectivity->ctt_offset[1]);
 
-    [[maybe_unused]] const typename internal::p4est::types<dim>::locidx
+    [[maybe_unused]] const typename dealii::internal::amr::types<dim>::locidx
       num_vtt = std::accumulate(vertex_touch_count.begin(),
                                 vertex_touch_count.end(),
                                 0u);
@@ -337,19 +344,6 @@ namespace
       }
   }
 
-
-
-  template <int dim, int spacedim>
-  bool
-  tree_exists_locally(
-    const typename internal::p4est::types<dim>::forest *parallel_forest,
-    const typename internal::p4est::types<dim>::topidx  coarse_grid_cell)
-  {
-    Assert(coarse_grid_cell < parallel_forest->connectivity->num_trees,
-           ExcInternalError());
-    return ((coarse_grid_cell >= parallel_forest->first_local_tree) &&
-            (coarse_grid_cell <= parallel_forest->last_local_tree));
-  }
 
 
   template <int dim, int spacedim>
@@ -380,11 +374,11 @@ namespace
   template <int dim, int spacedim>
   void
   determine_level_subdomain_id_recursively(
-    const typename internal::p4est::types<dim>::tree           &tree,
-    const typename internal::p4est::types<dim>::locidx         &tree_index,
+    const typename dealii::internal::amr::types<dim>::tree      tree,
+    const typename dealii::internal::amr::types<dim>::locidx   &tree_index,
     const typename Triangulation<dim, spacedim>::cell_iterator &dealii_cell,
-    const typename internal::p4est::types<dim>::quadrant       &p4est_cell,
-    typename internal::p4est::types<dim>::forest               &forest,
+    const typename dealii::internal::amr::types<dim>::element  &amr_cell,
+    const typename dealii::internal::amr::types<dim>::forest   *forest,
     const types::subdomain_id                                   my_subdomain,
     const std::vector<std::vector<bool>>                       &marked_vertices)
   {
@@ -447,8 +441,8 @@ namespace
 
         if (used)
           {
-            int owner = internal::p4est::functions<dim>::comm_find_owner(
-              &forest, tree_index, &p4est_cell, my_subdomain);
+            int owner = dealii::internal::amr::comm_find_owner<dim>(
+              forest, tree_index, &amr_cell, my_subdomain);
             Assert((owner != -2) && (owner != -1),
                    ExcMessage("p4est should know the owner."));
             dealii_cell->set_level_subdomain_id(owner);
@@ -457,18 +451,22 @@ namespace
 
     if (dealii_cell->has_children())
       {
-        typename internal::p4est::types<dim>::quadrant
-          p4est_child[GeometryInfo<dim>::max_children_per_cell];
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          internal::p4est::functions<dim>::quadrant_init(p4est_child[c]);
+        typename dealii::internal::amr::types<dim>::eclass eclass =
+          dealii::internal::amr::get_eclass<dim>(forest, tree_index);
+        typename dealii::internal::amr::types<dim>::element
+          p4est_child[ReferenceCells::max_n_children<dim>()];
 
 
-        internal::p4est::functions<dim>::quadrant_childrenv(&p4est_cell,
-                                                            p4est_child);
+        const unsigned int n_children =
+          dealii::internal::amr::element_children<dim>(forest,
+                                                       eclass,
+                                                       &amr_cell,
+                                                       p4est_child);
 
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
+        // the t8code children in their order and the deal.II children in
+        // theirs, which are the same for hypercubes, the only cells for
+        // which levels are supported
+        for (unsigned int c = 0; c < n_children; ++c)
           {
             determine_level_subdomain_id_recursively<dim, spacedim>(
               tree,
@@ -486,17 +484,18 @@ namespace
   template <int dim, int spacedim>
   void
   match_tree_recursively(
-    const typename internal::p4est::types<dim>::tree           &tree,
+    const typename dealii::internal::amr::types<dim>::tree      tree,
     const typename Triangulation<dim, spacedim>::cell_iterator &dealii_cell,
-    const typename internal::p4est::types<dim>::quadrant       &p4est_cell,
-    const typename internal::p4est::types<dim>::forest         &forest,
-    const types::subdomain_id                                   my_subdomain)
+    const typename dealii::internal::amr::types<dim>::element  &amr_cell,
+    const typename dealii::internal::amr::types<dim>::forest   *forest,
+    const types::subdomain_id                                   my_subdomain,
+    const unsigned int                                          dealii_type)
   {
-    // check if this cell exists in the local p4est cell
-    if (sc_array_bsearch(const_cast<sc_array_t *>(&tree.quadrants),
-                         &p4est_cell,
-                         internal::p4est::functions<dim>::quadrant_compare) !=
-        -1)
+    typename dealii::internal::amr::types<dim>::eclass eclass =
+      dealii::internal::amr::get_eclass_from_tree<dim>(tree);
+    if (dealii::internal::amr::cell_exists_in_tree<dim>(forest,
+                                                        tree,
+                                                        &amr_cell))
       {
         // yes, cell found in local part of p4est
         delete_all_children<dim, spacedim>(dealii_cell);
@@ -514,42 +513,50 @@ namespace
           dealii_cell->set_refine_flag();
         else
           {
-            typename internal::p4est::types<dim>::quadrant
-              p4est_child[GeometryInfo<dim>::max_children_per_cell];
-            for (unsigned int c = 0;
-                 c < GeometryInfo<dim>::max_children_per_cell;
-                 ++c)
-              internal::p4est::functions<dim>::quadrant_init(p4est_child[c]);
+            typename dealii::internal::amr::types<dim>::element
+              p4est_child[ReferenceCells::max_n_children<dim>()];
 
-            internal::p4est::functions<dim>::quadrant_childrenv(&p4est_cell,
-                                                                p4est_child);
+            const unsigned int n_children =
+              dealii::internal::amr::element_children<dim>(forest,
+                                                           eclass,
+                                                           &amr_cell,
+                                                           p4est_child);
+            AssertDimension(n_children, dealii_cell->n_children());
 
-            for (unsigned int c = 0;
-                 c < GeometryInfo<dim>::max_children_per_cell;
-                 ++c)
-              if (internal::p4est::functions<dim>::quadrant_overlaps_tree(
-                    const_cast<typename internal::p4est::types<dim>::tree *>(
-                      &tree),
-                    &p4est_child[c]) == false)
-                {
-                  // no, this child is locally not available in the p4est.
-                  // delete all its children but, because this may not be
-                  // successful, make sure to mark all children recursively
-                  // as not local.
-                  delete_all_children<dim, spacedim>(dealii_cell->child(c));
-                  dealii_cell->child(c)->recursively_set_subdomain_id(
-                    numbers::artificial_subdomain_id);
-                }
-              else
-                {
-                  // at least some part of the tree rooted in this child is
-                  // locally available
-                  match_tree_recursively<dim, spacedim>(tree,
-                                                        dealii_cell->child(c),
-                                                        p4est_child[c],
-                                                        forest,
-                                                        my_subdomain);
-                }
+            for (unsigned int t8_child = 0; t8_child < n_children; ++t8_child)
+              {
+                const std::pair<unsigned int, unsigned int>
+                                   dealii_child_index_and_type =
+                                     dealii::internal::amr::amr_to_dealii_child_index_and_type(
+                                       dealii_cell->reference_cell(), dealii_type, t8_child);
+                const unsigned int dealii_child_index =
+                  dealii_child_index_and_type.first;
+                if (dealii::internal::amr::element_overlaps_tree<dim>(
+                      forest, tree, p4est_child + t8_child) == false)
+                  {
+                    // no, this child is locally not available in the p4est.
+                    // delete all its children but, because this may not be
+                    // successful, make sure to mark all children recursively
+                    // as not local.
+                    delete_all_children<dim, spacedim>(
+                      dealii_cell->child(dealii_child_index));
+                    dealii_cell->child(dealii_child_index)
+                      ->recursively_set_subdomain_id(
+                        numbers::artificial_subdomain_id);
+                  }
+                else
+                  {
+                    // at least some part of the tree rooted in this child is
+                    // locally available
+                    match_tree_recursively<dim, spacedim>(
+                      tree,
+                      dealii_cell->child(dealii_child_index),
+                      p4est_child[t8_child],
+                      forest,
+                      my_subdomain,
+                      dealii_child_index_and_type.second);
+                  }
+              }
           }
       }
   }
@@ -557,15 +564,20 @@ namespace
 
   template <int dim, int spacedim>
   void
-  match_quadrant(
-    const dealii::Triangulation<dim, spacedim>           *tria,
-    unsigned int                                          dealii_index,
-    const typename internal::p4est::types<dim>::quadrant &ghost_quadrant,
-    types::subdomain_id                                   ghost_owner)
+  match_element(
+    const dealii::Triangulation<dim, spacedim>                *tria,
+    unsigned int                                               dealii_index,
+    const typename dealii::internal::amr::types<dim>::forest  *forest,
+    const typename dealii::internal::amr::types<dim>::element &ghost_element,
+    const typename dealii::internal::amr::types<dim>::eclass   ghost_eclass,
+    types::subdomain_id                                        ghost_owner)
   {
-    const int l = ghost_quadrant.level;
-
-    for (int i = 0; i < l; ++i)
+    const unsigned int l =
+      dealii::internal::amr::element_level<dim>(forest,
+                                                ghost_eclass,
+                                                &ghost_element);
+    int dealii_type = 0;
+    for (unsigned int i = 0; i < l; ++i)
       {
         typename Triangulation<dim, spacedim>::cell_iterator cell(tria,
                                                                   i,
@@ -577,10 +589,17 @@ namespace
             return;
           }
 
-        const int child_id =
-          internal::p4est::functions<dim>::quadrant_ancestor_id(&ghost_quadrant,
-                                                                i + 1);
-        dealii_index = cell->child_index(child_id);
+        const int t8_child_id = dealii::internal::amr::element_ancestor_id<dim>(
+          forest, ghost_eclass, &ghost_element, i + 1);
+        const std::pair<unsigned int, unsigned int>
+                           dealii_child_index_and_type =
+                             dealii::internal::amr::amr_to_dealii_child_index_and_type(
+                               cell->reference_cell(), dealii_type, t8_child_id);
+        const unsigned int dealii_child_index =
+          dealii_child_index_and_type.first;
+        dealii_type = dealii_child_index_and_type.second;
+
+        dealii_index = cell->child_index(dealii_child_index);
       }
 
     typename Triangulation<dim, spacedim>::cell_iterator cell(tria,
@@ -595,6 +614,7 @@ namespace
       }
   }
 
+  // TODO
   template <int dim>
   class PartitionSearch
   {
@@ -620,49 +640,51 @@ namespace
      * each point individually.
      */
     static int
-    local_quadrant_fn(typename internal::p4est::types<dim>::forest *forest,
-                      typename internal::p4est::types<dim>::topidx  which_tree,
-                      typename internal::p4est::types<dim>::quadrant *quadrant,
-                      int   rank_begin,
-                      int   rank_end,
-                      void *point);
+    local_element_fn(
+      typename dealii::internal::amr::types<dim>::forest  *forest,
+      typename dealii::internal::amr::types<dim>::topidx   which_tree,
+      typename dealii::internal::amr::types<dim>::element *element,
+      int                                                  rank_begin,
+      int                                                  rank_end,
+      void                                                *point);
 
     /**
      * Callback for point function. Check whether a point is in a (physical)
-     * quadrant.
+     * element.
      *
-     * @note We can handle a quadrant that is mapped by bi-linear or tri-linear
+     * @note We can handle a element that is mapped by bi-linear or tri-linear
      * mappings. Checking for a point in a cell of a curved domain required
      * knowledge of the attached manifold.
      *
      * @return `int` interpreted as a C "bool". Zero means "stop the recursion".
      * This can happen once we know the owner rank or if we know that a point
-     * does not belong to a quadrant.
+     * does not belong to a element.
      */
     static int
-    local_point_fn(typename internal::p4est::types<dim>::forest   *forest,
-                   typename internal::p4est::types<dim>::topidx    which_tree,
-                   typename internal::p4est::types<dim>::quadrant *quadrant,
-                   int                                             rank_begin,
-                   int                                             rank_end,
-                   void                                           *point);
+    local_point_fn(
+      typename dealii::internal::amr::types<dim>::forest  *forest,
+      typename dealii::internal::amr::types<dim>::topidx   which_tree,
+      typename dealii::internal::amr::types<dim>::element *element,
+      int                                                  rank_begin,
+      int                                                  rank_end,
+      void                                                *point);
 
   private:
     /**
      * Simple struct to keep relevant data. Can be accessed though p4est's user
      * pointer.
      */
-    class QuadrantData
+    class elementData
     {
     public:
-      QuadrantData();
+      elementData();
 
       void
       set_cell_vertices(
-        typename internal::p4est::types<dim>::forest   *forest,
-        typename internal::p4est::types<dim>::topidx    which_tree,
-        typename internal::p4est::types<dim>::quadrant *quadrant,
-        const typename internal::p4est::types<dim>::quadrant_coord
+        typename dealii::internal::amr::types<dim>::forest  *forest,
+        typename dealii::internal::amr::types<dim>::topidx   which_tree,
+        typename dealii::internal::amr::types<dim>::element *element,
+        const typename dealii::internal::amr::types<dim>::element_coord
           quad_length_on_level);
 
       void
@@ -672,7 +694,7 @@ namespace
       map_real_to_unit_cell(const Point<dim> &p) const;
 
       bool
-      is_in_this_quadrant(const Point<dim> &p) const;
+      is_in_this_element(const Point<dim> &p) const;
 
     private:
       std::vector<Point<dim>> cell_vertices;
@@ -681,7 +703,7 @@ namespace
        * Matrix holds coefficients mapping from this physical cell to unit
        * cell.
        */
-      FullMatrix<double> quadrant_mapping_matrix;
+      FullMatrix<double> element_mapping_matrix;
 
       bool are_vertices_initialized;
 
@@ -689,19 +711,19 @@ namespace
     };
 
     /**
-     * Quadrant data to be filled upon call of `local_quadrant_fn`.
+     * element data to be filled upon call of `local_element_fn`.
      */
-    QuadrantData quadrant_data;
+    elementData element_data;
   }; // class PartitionSearch
 
 
 
   template <int dim>
   int
-  PartitionSearch<dim>::local_quadrant_fn(
-    typename internal::p4est::types<dim>::forest   *forest,
-    typename internal::p4est::types<dim>::topidx    which_tree,
-    typename internal::p4est::types<dim>::quadrant *quadrant,
+  PartitionSearch<dim>::local_element_fn(
+    typename dealii::internal::amr::types<dim>::forest  *forest,
+    typename dealii::internal::amr::types<dim>::topidx   which_tree,
+    typename dealii::internal::amr::types<dim>::element *element,
     int /* rank_begin */,
     int /* rank_end */,
     void * /* this is always nullptr */ point)
@@ -715,20 +737,22 @@ namespace
       reinterpret_cast<PartitionSearch<dim> *>(forest->user_pointer);
 
     // Avoid p4est macros, instead do bitshifts manually with fixed size types
-    const typename internal::p4est::types<dim>::quadrant_coord
+    const typename dealii::internal::amr::types<dim>::element_coord
       quad_length_on_level =
-        1 << (static_cast<typename internal::p4est::types<dim>::quadrant_coord>(
+        1 << (static_cast<
+                typename dealii::internal::amr::types<dim>::element_coord>(
                 (dim == 2 ? P4EST_MAXLEVEL : P8EST_MAXLEVEL)) -
-              static_cast<typename internal::p4est::types<dim>::quadrant_coord>(
-                quadrant->level));
+              static_cast<
+                typename dealii::internal::amr::types<dim>::element_coord>(
+                element->level));
 
-    this_object->quadrant_data.set_cell_vertices(forest,
-                                                 which_tree,
-                                                 quadrant,
-                                                 quad_length_on_level);
+    this_object->element_data.set_cell_vertices(forest,
+                                                which_tree,
+                                                element,
+                                                quad_length_on_level);
 
     // from cell vertices we can initialize the mapping
-    this_object->quadrant_data.initialize_mapping();
+    this_object->element_data.initialize_mapping();
 
     // always return true since we must decide by point
     return /* true */ 1;
@@ -739,9 +763,9 @@ namespace
   template <int dim>
   int
   PartitionSearch<dim>::local_point_fn(
-    typename internal::p4est::types<dim>::forest *forest,
-    typename internal::p4est::types<dim>::topidx /* which_tree */,
-    typename internal::p4est::types<dim>::quadrant * /* quadrant */,
+    typename dealii::internal::amr::types<dim>::forest *forest,
+    typename dealii::internal::amr::types<dim>::topidx /* which_tree */,
+    typename dealii::internal::amr::types<dim>::element * /* element */,
     int   rank_begin,
     int   rank_end,
     void *point)
@@ -763,13 +787,13 @@ namespace
                              this_point_dptr[1],
                              this_point_dptr[2]));
 
-    // use reference mapping to decide whether this point is in this quadrant
-    const bool is_in_this_quadrant =
-      this_object->quadrant_data.is_in_this_quadrant(this_point);
+    // use reference mapping to decide whether this point is in this element
+    const bool is_in_this_element =
+      this_object->element_data.is_in_this_element(this_point);
 
 
 
-    if (!is_in_this_quadrant)
+    if (!is_in_this_element)
       {
         // no need to search further, stop recursion
         return /* false */ 0;
@@ -796,7 +820,7 @@ namespace
 
   template <int dim>
   bool
-  PartitionSearch<dim>::QuadrantData::is_in_this_quadrant(
+  PartitionSearch<dim>::elementData::is_in_this_element(
     const Point<dim> &p) const
   {
     const Point<dim> p_ref = map_real_to_unit_cell(p);
@@ -808,7 +832,7 @@ namespace
 
   template <int dim>
   Point<dim>
-  PartitionSearch<dim>::QuadrantData::map_real_to_unit_cell(
+  PartitionSearch<dim>::elementData::map_real_to_unit_cell(
     const Point<dim> &p) const
   {
     Assert(is_reference_mapping_initialized,
@@ -827,10 +851,10 @@ namespace
             const Point<dim> &p_ref =
               GeometryInfo<dim>::unit_cell_vertex(alpha);
 
-            p_out += (quadrant_mapping_matrix(alpha, 0) +
-                      quadrant_mapping_matrix(alpha, 1) * p(0) +
-                      quadrant_mapping_matrix(alpha, 2) * p(1) +
-                      quadrant_mapping_matrix(alpha, 3) * p(0) * p(1)) *
+            p_out += (element_mapping_matrix(alpha, 0) +
+                      element_mapping_matrix(alpha, 1) * p(0) +
+                      element_mapping_matrix(alpha, 2) * p(1) +
+                      element_mapping_matrix(alpha, 3) * p(0) * p(1)) *
                      p_ref;
           }
       }
@@ -843,14 +867,14 @@ namespace
             const Point<dim> &p_ref =
               GeometryInfo<dim>::unit_cell_vertex(alpha);
 
-            p_out += (quadrant_mapping_matrix(alpha, 0) +
-                      quadrant_mapping_matrix(alpha, 1) * p(0) +
-                      quadrant_mapping_matrix(alpha, 2) * p(1) +
-                      quadrant_mapping_matrix(alpha, 3) * p(2) +
-                      quadrant_mapping_matrix(alpha, 4) * p(0) * p(1) +
-                      quadrant_mapping_matrix(alpha, 5) * p(1) * p(2) +
-                      quadrant_mapping_matrix(alpha, 6) * p(0) * p(2) +
-                      quadrant_mapping_matrix(alpha, 7) * p(0) * p(1) * p(2)) *
+            p_out += (element_mapping_matrix(alpha, 0) +
+                      element_mapping_matrix(alpha, 1) * p(0) +
+                      element_mapping_matrix(alpha, 2) * p(1) +
+                      element_mapping_matrix(alpha, 3) * p(2) +
+                      element_mapping_matrix(alpha, 4) * p(0) * p(1) +
+                      element_mapping_matrix(alpha, 5) * p(1) * p(2) +
+                      element_mapping_matrix(alpha, 6) * p(0) * p(2) +
+                      element_mapping_matrix(alpha, 7) * p(0) * p(1) * p(2)) *
                      p_ref;
           }
       }
@@ -860,10 +884,10 @@ namespace
 
 
   template <int dim>
-  PartitionSearch<dim>::QuadrantData::QuadrantData()
+  PartitionSearch<dim>::elementData::elementData()
     : cell_vertices(GeometryInfo<dim>::vertices_per_cell)
-    , quadrant_mapping_matrix(GeometryInfo<dim>::vertices_per_cell,
-                              GeometryInfo<dim>::vertices_per_cell)
+    , element_mapping_matrix(GeometryInfo<dim>::vertices_per_cell,
+                             GeometryInfo<dim>::vertices_per_cell)
     , are_vertices_initialized(false)
     , is_reference_mapping_initialized(false)
   {}
@@ -872,7 +896,7 @@ namespace
 
   template <int dim>
   void
-  PartitionSearch<dim>::QuadrantData::initialize_mapping()
+  PartitionSearch<dim>::elementData::initialize_mapping()
   {
     Assert(
       are_vertices_initialized,
@@ -897,10 +921,10 @@ namespace
           }
 
         /*
-         * Rows of quadrant_mapping_matrix are the coefficients of the basis
+         * Rows of element_mapping_matrix are the coefficients of the basis
          * on the physical cell
          */
-        quadrant_mapping_matrix.invert(point_matrix);
+        element_mapping_matrix.invert(point_matrix);
       }
     else
       {
@@ -925,10 +949,10 @@ namespace
           }
 
         /*
-         * Rows of quadrant_mapping_matrix are the coefficients of the basis
+         * Rows of element_mapping_matrix are the coefficients of the basis
          * on the physical cell
          */
-        quadrant_mapping_matrix.invert(point_matrix);
+        element_mapping_matrix.invert(point_matrix);
       }
 
     is_reference_mapping_initialized = true;
@@ -938,17 +962,17 @@ namespace
 
   template <>
   void
-  PartitionSearch<2>::QuadrantData::set_cell_vertices(
-    typename internal::p4est::types<2>::forest   *forest,
-    typename internal::p4est::types<2>::topidx    which_tree,
-    typename internal::p4est::types<2>::quadrant *quadrant,
-    const typename internal::p4est::types<2>::quadrant_coord
+  PartitionSearch<2>::elementData::set_cell_vertices(
+    typename dealii::internal::amr::types<2>::forest  *forest,
+    typename dealii::internal::amr::types<2>::topidx   which_tree,
+    typename dealii::internal::amr::types<2>::element *element,
+    const typename dealii::internal::amr::types<2>::element_coord
       quad_length_on_level)
   {
     constexpr unsigned int dim = 2;
 
     // p4est for some reason always needs double vxyz[3] as last argument to
-    // quadrant_coord_to_vertex
+    // element_coord_to_vertex
     double corner_point[dim + 1] = {0};
 
     // A lambda to avoid code duplication.
@@ -962,13 +986,13 @@ namespace
         }
     };
 
-    // Fill points of QuadrantData in lexicographic order
+    // Fill points of elementData in lexicographic order
     /*
      * Corner #0
      */
     unsigned int vertex_index = 0;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
-      forest->connectivity, which_tree, quadrant->x, quadrant->y, corner_point);
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
+      forest->connectivity, which_tree, element->x, element->y, corner_point);
 
     // copy into local struct
     copy_vertex(vertex_index);
@@ -977,11 +1001,11 @@ namespace
      * Corner #1
      */
     vertex_index = 1;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y,
+      element->x + quad_length_on_level,
+      element->y,
       corner_point);
 
     // copy into local struct
@@ -991,11 +1015,11 @@ namespace
      * Corner #2
      */
     vertex_index = 2;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x,
-      quadrant->y + quad_length_on_level,
+      element->x,
+      element->y + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1005,11 +1029,11 @@ namespace
      * Corner #3
      */
     vertex_index = 3;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y + quad_length_on_level,
+      element->x + quad_length_on_level,
+      element->y + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1022,11 +1046,11 @@ namespace
 
   template <>
   void
-  PartitionSearch<3>::QuadrantData::set_cell_vertices(
-    typename internal::p4est::types<3>::forest   *forest,
-    typename internal::p4est::types<3>::topidx    which_tree,
-    typename internal::p4est::types<3>::quadrant *quadrant,
-    const typename internal::p4est::types<3>::quadrant_coord
+  PartitionSearch<3>::elementData::set_cell_vertices(
+    typename dealii::internal::amr::types<3>::forest  *forest,
+    typename dealii::internal::amr::types<3>::topidx   which_tree,
+    typename dealii::internal::amr::types<3>::element *element,
+    const typename dealii::internal::amr::types<3>::element_coord
       quad_length_on_level)
   {
     constexpr unsigned int dim = 3;
@@ -1044,17 +1068,17 @@ namespace
         }
     };
 
-    // Fill points of QuadrantData in lexicographic order
+    // Fill points of elementData in lexicographic order
     /*
      * Corner #0
      */
     unsigned int vertex_index = 0;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x,
-      quadrant->y,
-      quadrant->z,
+      element->x,
+      element->y,
+      element->z,
       corner_point);
 
     // copy into local struct
@@ -1065,12 +1089,12 @@ namespace
      * Corner #1
      */
     vertex_index = 1;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y,
-      quadrant->z,
+      element->x + quad_length_on_level,
+      element->y,
+      element->z,
       corner_point);
 
     // copy into local struct
@@ -1080,12 +1104,12 @@ namespace
      * Corner #2
      */
     vertex_index = 2;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x,
-      quadrant->y + quad_length_on_level,
-      quadrant->z,
+      element->x,
+      element->y + quad_length_on_level,
+      element->z,
       corner_point);
 
     // copy into local struct
@@ -1095,12 +1119,12 @@ namespace
      * Corner #3
      */
     vertex_index = 3;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y + quad_length_on_level,
-      quadrant->z,
+      element->x + quad_length_on_level,
+      element->y + quad_length_on_level,
+      element->z,
       corner_point);
 
     // copy into local struct
@@ -1110,12 +1134,12 @@ namespace
      * Corner #4
      */
     vertex_index = 4;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x,
-      quadrant->y,
-      quadrant->z + quad_length_on_level,
+      element->x,
+      element->y,
+      element->z + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1125,12 +1149,12 @@ namespace
      * Corner #5
      */
     vertex_index = 5;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y,
-      quadrant->z + quad_length_on_level,
+      element->x + quad_length_on_level,
+      element->y,
+      element->z + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1140,12 +1164,12 @@ namespace
      * Corner #6
      */
     vertex_index = 6;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x,
-      quadrant->y + quad_length_on_level,
-      quadrant->z + quad_length_on_level,
+      element->x,
+      element->y + quad_length_on_level,
+      element->z + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1155,12 +1179,12 @@ namespace
      * Corner #7
      */
     vertex_index = 7;
-    internal::p4est::functions<dim>::quadrant_coord_to_vertex(
+    dealii::internal::amr::functions<dim>::element_coord_to_vertex(
       forest->connectivity,
       which_tree,
-      quadrant->x + quad_length_on_level,
-      quadrant->y + quad_length_on_level,
-      quadrant->z + quad_length_on_level,
+      element->x + quad_length_on_level,
+      element->y + quad_length_on_level,
+      element->z + quad_length_on_level,
       corner_point);
 
     // copy into local struct
@@ -1169,292 +1193,6 @@ namespace
 
     are_vertices_initialized = true;
   }
-
-
-
-  /**
-   * A data structure that we use to store which cells (indicated by
-   * internal::p4est::types<dim>::quadrant objects) shall be refined and which
-   * shall be coarsened.
-   */
-  template <int dim, int spacedim>
-  class RefineAndCoarsenList
-  {
-  public:
-    RefineAndCoarsenList(const Triangulation<dim, spacedim> &triangulation,
-                         const std::vector<types::global_dof_index>
-                           &p4est_tree_to_coarse_cell_permutation,
-                         const types::subdomain_id my_subdomain);
-
-    /**
-     * A callback function that we pass to the p4est data structures when a
-     * forest is to be refined. The p4est functions call it back with a tree
-     * (the index of the tree that grows out of a given coarse cell) and a
-     * refinement path from that coarse cell to a terminal/leaf cell. The
-     * function returns whether the corresponding cell in the deal.II
-     * triangulation has the refined flag set.
-     */
-    static int
-    refine_callback(
-      typename internal::p4est::types<dim>::forest   *forest,
-      typename internal::p4est::types<dim>::topidx    coarse_cell_index,
-      typename internal::p4est::types<dim>::quadrant *quadrant);
-
-    /**
-     * Same as the refine_callback function, but return whether all four of
-     * the given children of a non-terminal cell are to be coarsened away.
-     */
-    static int
-    coarsen_callback(
-      typename internal::p4est::types<dim>::forest   *forest,
-      typename internal::p4est::types<dim>::topidx    coarse_cell_index,
-      typename internal::p4est::types<dim>::quadrant *children[]);
-
-    bool
-    pointers_are_at_end() const;
-
-  private:
-    std::vector<typename internal::p4est::types<dim>::quadrant> refine_list;
-    typename std::vector<typename internal::p4est::types<dim>::quadrant>::
-      const_iterator current_refine_pointer;
-
-    std::vector<typename internal::p4est::types<dim>::quadrant> coarsen_list;
-    typename std::vector<typename internal::p4est::types<dim>::quadrant>::
-      const_iterator current_coarsen_pointer;
-
-    void
-    build_lists(
-      const typename Triangulation<dim, spacedim>::cell_iterator &cell,
-      const typename internal::p4est::types<dim>::quadrant       &p4est_cell,
-      const types::subdomain_id                                   myid);
-  };
-
-
-
-  template <int dim, int spacedim>
-  bool
-  RefineAndCoarsenList<dim, spacedim>::pointers_are_at_end() const
-  {
-    return ((current_refine_pointer == refine_list.end()) &&
-            (current_coarsen_pointer == coarsen_list.end()));
-  }
-
-
-
-  template <int dim, int spacedim>
-  RefineAndCoarsenList<dim, spacedim>::RefineAndCoarsenList(
-    const Triangulation<dim, spacedim> &triangulation,
-    const std::vector<types::global_dof_index>
-                             &p4est_tree_to_coarse_cell_permutation,
-    const types::subdomain_id my_subdomain)
-  {
-    // count how many flags are set and allocate that much memory
-    unsigned int n_refine_flags = 0, n_coarsen_flags = 0;
-    for (const auto &cell : triangulation.active_cell_iterators())
-      {
-        // skip cells that are not local
-        if (cell->subdomain_id() != my_subdomain)
-          continue;
-
-        if (cell->refine_flag_set())
-          ++n_refine_flags;
-        else if (cell->coarsen_flag_set())
-          ++n_coarsen_flags;
-      }
-
-    refine_list.reserve(n_refine_flags);
-    coarsen_list.reserve(n_coarsen_flags);
-
-
-    // now build the lists of cells that are flagged. note that p4est will
-    // traverse its cells in the order in which trees appear in the
-    // forest. this order is not the same as the order of coarse cells in the
-    // deal.II Triangulation because we have translated everything by the
-    // coarse_cell_to_p4est_tree_permutation permutation. in order to make
-    // sure that the output array is already in the correct order, traverse
-    // our coarse cells in the same order in which p4est will:
-    for (unsigned int c = 0; c < triangulation.n_cells(0); ++c)
-      {
-        unsigned int coarse_cell_index =
-          p4est_tree_to_coarse_cell_permutation[c];
-
-        const typename Triangulation<dim, spacedim>::cell_iterator cell(
-          &triangulation, 0, coarse_cell_index);
-
-        typename internal::p4est::types<dim>::quadrant p4est_cell;
-        internal::p4est::functions<dim>::quadrant_set_morton(&p4est_cell,
-                                                             /*level=*/0,
-                                                             /*index=*/0);
-        p4est_cell.p.which_tree = c;
-        build_lists(cell, p4est_cell, my_subdomain);
-      }
-
-
-    Assert(refine_list.size() == n_refine_flags, ExcInternalError());
-    Assert(coarsen_list.size() == n_coarsen_flags, ExcInternalError());
-
-    // make sure that our ordering in fact worked
-    for (unsigned int i = 1; i < refine_list.size(); ++i)
-      Assert(refine_list[i].p.which_tree >= refine_list[i - 1].p.which_tree,
-             ExcInternalError());
-    for (unsigned int i = 1; i < coarsen_list.size(); ++i)
-      Assert(coarsen_list[i].p.which_tree >= coarsen_list[i - 1].p.which_tree,
-             ExcInternalError());
-
-    current_refine_pointer  = refine_list.begin();
-    current_coarsen_pointer = coarsen_list.begin();
-  }
-
-
-
-  template <int dim, int spacedim>
-  void
-  RefineAndCoarsenList<dim, spacedim>::build_lists(
-    const typename Triangulation<dim, spacedim>::cell_iterator &cell,
-    const typename internal::p4est::types<dim>::quadrant       &p4est_cell,
-    const types::subdomain_id                                   my_subdomain)
-  {
-    if (cell->is_active())
-      {
-        if (cell->subdomain_id() == my_subdomain)
-          {
-            if (cell->refine_flag_set())
-              refine_list.push_back(p4est_cell);
-            else if (cell->coarsen_flag_set())
-              coarsen_list.push_back(p4est_cell);
-          }
-      }
-    else
-      {
-        typename internal::p4est::types<dim>::quadrant
-          p4est_child[GeometryInfo<dim>::max_children_per_cell];
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          internal::p4est::functions<dim>::quadrant_init(p4est_child[c]);
-        internal::p4est::functions<dim>::quadrant_childrenv(&p4est_cell,
-                                                            p4est_child);
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          {
-            p4est_child[c].p.which_tree = p4est_cell.p.which_tree;
-            build_lists(cell->child(c), p4est_child[c], my_subdomain);
-          }
-      }
-  }
-
-
-  template <int dim, int spacedim>
-  int
-  RefineAndCoarsenList<dim, spacedim>::refine_callback(
-    typename internal::p4est::types<dim>::forest   *forest,
-    typename internal::p4est::types<dim>::topidx    coarse_cell_index,
-    typename internal::p4est::types<dim>::quadrant *quadrant)
-  {
-    RefineAndCoarsenList<dim, spacedim> *this_object =
-      reinterpret_cast<RefineAndCoarsenList<dim, spacedim> *>(
-        forest->user_pointer);
-
-    // if there are no more cells in our list the current cell can't be
-    // flagged for refinement
-    if (this_object->current_refine_pointer == this_object->refine_list.end())
-      return 0;
-
-    Assert(coarse_cell_index <=
-             this_object->current_refine_pointer->p.which_tree,
-           ExcInternalError());
-
-    // if p4est hasn't yet reached the tree of the next flagged cell the
-    // current cell can't be flagged for refinement
-    if (coarse_cell_index < this_object->current_refine_pointer->p.which_tree)
-      return 0;
-
-    // now we're in the right tree in the forest
-    Assert(coarse_cell_index <=
-             this_object->current_refine_pointer->p.which_tree,
-           ExcInternalError());
-
-    // make sure that the p4est loop over cells hasn't gotten ahead of our own
-    // pointer
-    Assert(internal::p4est::functions<dim>::quadrant_compare(
-             quadrant, &*this_object->current_refine_pointer) <= 0,
-           ExcInternalError());
-
-    // now, if the p4est cell is one in the list, it is supposed to be refined
-    if (internal::p4est::functions<dim>::quadrant_is_equal(
-          quadrant, &*this_object->current_refine_pointer))
-      {
-        ++this_object->current_refine_pointer;
-        return 1;
-      }
-
-    // p4est cell is not in list
-    return 0;
-  }
-
-
-
-  template <int dim, int spacedim>
-  int
-  RefineAndCoarsenList<dim, spacedim>::coarsen_callback(
-    typename internal::p4est::types<dim>::forest   *forest,
-    typename internal::p4est::types<dim>::topidx    coarse_cell_index,
-    typename internal::p4est::types<dim>::quadrant *children[])
-  {
-    RefineAndCoarsenList<dim, spacedim> *this_object =
-      reinterpret_cast<RefineAndCoarsenList<dim, spacedim> *>(
-        forest->user_pointer);
-
-    // if there are no more cells in our list the current cell can't be
-    // flagged for coarsening
-    if (this_object->current_coarsen_pointer == this_object->coarsen_list.end())
-      return 0;
-
-    Assert(coarse_cell_index <=
-             this_object->current_coarsen_pointer->p.which_tree,
-           ExcInternalError());
-
-    // if p4est hasn't yet reached the tree of the next flagged cell the
-    // current cell can't be flagged for coarsening
-    if (coarse_cell_index < this_object->current_coarsen_pointer->p.which_tree)
-      return 0;
-
-    // now we're in the right tree in the forest
-    Assert(coarse_cell_index <=
-             this_object->current_coarsen_pointer->p.which_tree,
-           ExcInternalError());
-
-    // make sure that the p4est loop over cells hasn't gotten ahead of our own
-    // pointer
-    Assert(internal::p4est::functions<dim>::quadrant_compare(
-             children[0], &*this_object->current_coarsen_pointer) <= 0,
-           ExcInternalError());
-
-    // now, if the p4est cell is one in the list, it is supposed to be
-    // coarsened
-    if (internal::p4est::functions<dim>::quadrant_is_equal(
-          children[0], &*this_object->current_coarsen_pointer))
-      {
-        // move current pointer one up
-        ++this_object->current_coarsen_pointer;
-
-        // note that the next 3 cells in our list need to correspond to the
-        // other siblings of the cell we have just found
-        for (unsigned int c = 1; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          {
-            Assert(internal::p4est::functions<dim>::quadrant_is_equal(
-                     children[c], &*this_object->current_coarsen_pointer),
-                   ExcInternalError());
-            ++this_object->current_coarsen_pointer;
-          }
-
-        return 1;
-      }
-
-    // p4est cell is not in list
-    return 0;
-  }
-
 
 
   /**
@@ -1482,9 +1220,10 @@ namespace
      * function returns the weight of the cell.
      */
     static int
-    cell_weight(typename internal::p4est::types<dim>::forest *forest,
-                typename internal::p4est::types<dim>::topidx  coarse_cell_index,
-                typename internal::p4est::types<dim>::quadrant *quadrant);
+    cell_weight(
+      typename dealii::internal::amr::types<dim>::forest  *forest,
+      typename dealii::internal::amr::types<dim>::topidx   coarse_cell_index,
+      typename dealii::internal::amr::types<dim>::element *element);
 
   private:
     std::vector<unsigned int>                 cell_weights_list;
@@ -1506,9 +1245,9 @@ namespace
   template <int dim, int spacedim>
   int
   PartitionWeights<dim, spacedim>::cell_weight(
-    typename internal::p4est::types<dim>::forest *forest,
-    typename internal::p4est::types<dim>::topidx,
-    typename internal::p4est::types<dim>::quadrant *)
+    typename dealii::internal::amr::types<dim>::forest *forest,
+    typename dealii::internal::amr::types<dim>::topidx,
+    typename dealii::internal::amr::types<dim>::element *)
   {
     // the function gets two additional arguments, but we don't need them
     // since we know in which order p4est will walk through the cells
@@ -1536,6 +1275,7 @@ namespace
     return static_cast<int>(weight);
   }
 
+
   template <int dim, int spacedim>
   using cell_relation_t = typename std::pair<
     typename dealii::Triangulation<dim, spacedim>::cell_iterator,
@@ -1545,27 +1285,28 @@ namespace
    * Adds a pair of a @p dealii_cell and its @p status
    * to the vector containing all relations @p cell_rel.
    * The pair will be inserted in the position corresponding to the one
-   * of the p4est quadrant in the underlying p4est sc_array. The position
-   * will be determined from @p idx, which is the position of the quadrant
-   * in its corresponding @p tree. The p4est quadrant will be deduced from
+   * of the p4est element in the underlying p4est sc_array. The position
+   * will be determined from @p idx, which is the position of the element
+   * in its corresponding @p tree. The p4est element will be deduced from
    * the @p tree by @p idx.
    */
   template <int dim, int spacedim>
   void
   add_single_cell_relation(
     std::vector<cell_relation_t<dim, spacedim>>                &cell_rel,
-    const typename dealii::internal::p4est::types<dim>::tree   &tree,
+    const typename dealii::internal::amr::types<dim>::tree      tree,
     const unsigned int                                          idx,
     const typename Triangulation<dim, spacedim>::cell_iterator &dealii_cell,
     const CellStatus                                            status)
   {
-    const unsigned int local_quadrant_index = tree.quadrants_offset + idx;
+    const unsigned int local_element_index =
+      dealii::internal::amr::tree_get_offset<dim>(tree) + idx;
 
     // check if we will be writing into valid memory
-    Assert(local_quadrant_index < cell_rel.size(), ExcInternalError());
+    Assert(local_element_index < cell_rel.size(), ExcInternalError());
 
     // store relation
-    cell_rel[local_quadrant_index] = std::make_pair(dealii_cell, status);
+    cell_rel[local_element_index] = std::make_pair(dealii_cell, status);
   }
 
 
@@ -1574,7 +1315,7 @@ namespace
    * This is the recursive part of the member function
    * update_cell_relations().
    *
-   * Find the relation between the @p p4est_cell and the @p dealii_cell in the
+   * Find the relation between the @p amr_cell and the @p dealii_cell in the
    * corresponding @p tree. Depending on the CellStatus relation between the two,
    * a new entry will either be inserted in @p cell_rel or the recursion
    * will be continued.
@@ -1582,22 +1323,24 @@ namespace
   template <int dim, int spacedim>
   void
   update_cell_relations_recursively(
-    std::vector<cell_relation_t<dim, spacedim>>                  &cell_rel,
-    const typename dealii::internal::p4est::types<dim>::tree     &tree,
-    const typename Triangulation<dim, spacedim>::cell_iterator   &dealii_cell,
-    const typename dealii::internal::p4est::types<dim>::quadrant &p4est_cell)
+    const typename dealii::internal::amr::types<dim>::forest   *forest,
+    std::vector<cell_relation_t<dim, spacedim>>                &cell_rel,
+    const typename dealii::internal::amr::types<dim>::locidx    ltreeid,
+    const typename Triangulation<dim, spacedim>::cell_iterator &dealii_cell,
+    const typename dealii::internal::amr::types<dim>::element  &amr_cell,
+    const unsigned int                                          dealii_type)
   {
-    // find index of p4est_cell in the quadrants array of the corresponding tree
-    const int idx = sc_array_bsearch(
-      const_cast<sc_array_t *>(&tree.quadrants),
-      &p4est_cell,
-      dealii::internal::p4est::functions<dim>::quadrant_compare);
-    if (idx == -1 &&
-        (dealii::internal::p4est::functions<dim>::quadrant_overlaps_tree(
-           const_cast<typename dealii::internal::p4est::types<dim>::tree *>(
-             &tree),
-           &p4est_cell) == false))
-      // this quadrant and none of its children belong to us.
+    typename dealii::internal::amr::types<dim>::eclass eclass =
+      dealii::internal::amr::get_eclass<dim>(forest, ltreeid);
+    // find index of amr_cell in the elements array of the corresponding tree
+    const int idx = dealii::internal::amr::leaf_index_in_tree<dim>(forest,
+                                                                   ltreeid,
+                                                                   &amr_cell);
+    const typename dealii::internal::amr::types<dim>::tree tree =
+      dealii::internal::amr::forest_get_tree<dim>(forest, ltreeid);
+    if (idx == -1 && (dealii::internal::amr::element_overlaps_tree<dim>(
+                        forest, tree, &amr_cell) == false))
+      // this element and none of its children belong to us.
       return;
 
     // recurse further if both p4est and dealii still have children
@@ -1605,21 +1348,30 @@ namespace
     if (p4est_has_children && dealii_cell->has_children())
       {
         // recurse further
-        typename dealii::internal::p4est::types<dim>::quadrant
-          p4est_child[GeometryInfo<dim>::max_children_per_cell];
+        typename dealii::internal::amr::types<dim>::element
+          p4est_child[ReferenceCells::max_n_children<dim>()];
 
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          internal::p4est::functions<dim>::quadrant_init(p4est_child[c]);
+        dealii::internal::amr::element_children<dim>(forest,
+                                                     eclass,
+                                                     &amr_cell,
+                                                     p4est_child);
 
-        dealii::internal::p4est::functions<dim>::quadrant_childrenv(
-          &p4est_cell, p4est_child);
-
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
+        for (unsigned int t8_child = 0; t8_child < dealii_cell->n_children();
+             ++t8_child)
           {
+            const std::pair<unsigned int, unsigned int>
+                        dealii_child_index_and_type =
+                          dealii::internal::amr::amr_to_dealii_child_index_and_type(
+                            dealii_cell->reference_cell(), dealii_type, t8_child);
+            const auto &dealii_child =
+              dealii_cell->child(dealii_child_index_and_type.first);
             update_cell_relations_recursively<dim, spacedim>(
-              cell_rel, tree, dealii_cell->child(c), p4est_child[c]);
+              forest,
+              cell_rel,
+              ltreeid,
+              dealii_child,
+              p4est_child[t8_child],
+              dealii_child_index_and_type.second);
           }
       }
     else if (!p4est_has_children && !dealii_cell->has_children())
@@ -1635,39 +1387,43 @@ namespace
         // this cell got refined in p4est, but the dealii_cell has not yet been
         // refined
 
-        // this quadrant is not active
+        // this element is not active
         // generate its children, and store information in those
-        typename dealii::internal::p4est::types<dim>::quadrant
-          p4est_child[GeometryInfo<dim>::max_children_per_cell];
-        for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
-             ++c)
-          internal::p4est::functions<dim>::quadrant_init(p4est_child[c]);
+        typename dealii::internal::amr::types<dim>::element
+          p4est_child[ReferenceCells::max_n_children<dim>()];
 
-        dealii::internal::p4est::functions<dim>::quadrant_childrenv(
-          &p4est_cell, p4est_child);
+        const unsigned int n_children =
+          dealii::internal::amr::element_children<dim>(forest,
+                                                       eclass,
+                                                       &amr_cell,
+                                                       p4est_child);
 
         // mark first child with CellStatus::cell_will_be_refined and the
         // remaining children with CellStatus::cell_invalid, but associate them
         // all with the parent cell unpack algorithm will be called only on
-        // CellStatus::cell_will_be_refined flagged quadrant
-        int        child_idx;
+        // CellStatus::cell_will_be_refined flagged element
         CellStatus cell_status;
-        for (unsigned int i = 0; i < GeometryInfo<dim>::max_children_per_cell;
-             ++i)
+        for (unsigned int t8_child = 0; t8_child < n_children; ++t8_child)
           {
-            child_idx = sc_array_bsearch(
-              const_cast<sc_array_t *>(&tree.quadrants),
-              &p4est_child[i],
-              dealii::internal::p4est::functions<dim>::quadrant_compare);
+            const std::pair<unsigned int, unsigned int>
+                      dealii_child_index_and_type =
+                        dealii::internal::amr::amr_to_dealii_child_index_and_type(
+                          dealii_cell->reference_cell(), dealii_type, t8_child);
+            const int idx_in_tree =
+              dealii::internal::amr::leaf_index_in_tree<dim>(
+                forest, ltreeid, p4est_child + t8_child);
 
-            cell_status = (i == 0) ? CellStatus::cell_will_be_refined :
-                                     CellStatus::cell_invalid;
+            // only put status on first child, partiiton for coarsening
+            // gurantees that info can be distributed to other children
+            cell_status = (dealii_child_index_and_type.first == 0) ?
+                            CellStatus::cell_will_be_refined :
+                            CellStatus::cell_invalid;
 
             add_single_cell_relation<dim, spacedim>(
-              cell_rel, tree, child_idx, dealii_cell, cell_status);
+              cell_rel, tree, idx_in_tree, dealii_cell, cell_status);
           }
       }
-    else // based on the conditions above, we know that p4est_cell has no
+    else // based on the conditions above, we know that amr_cell has no
          // children, and the dealii_cell does
       {
         // its children got coarsened into this cell in p4est,
@@ -1761,11 +1517,11 @@ namespace parallel
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
-      Assert(
-        this->all_reference_cells_are_hyper_cube(),
-        ExcMessage(
-          "The class parallel::distributed::Triangulation only supports meshes "
-          "consisting only of hypercube-like cells."));
+      // Assert(
+      //   this->all_reference_cells_are_hyper_cube(),
+      //   ExcMessage(
+      //     "The class parallel::distributed::Triangulation only supports
+      //     meshes " "consisting only of hypercube-like cells."));
 
       // note that now we have some content in the p4est objects and call the
       // functions that do the actual work (which are dimension dependent, so
@@ -1774,7 +1530,7 @@ namespace parallel
 
       setup_coarse_cell_to_p4est_tree_permutation();
 
-      copy_new_triangulation_to_p4est(std::integral_constant<int, dim>());
+      copy_new_triangulation_to_amr(std::integral_constant<int, dim>());
 
       try
         {
@@ -1812,20 +1568,19 @@ namespace parallel
 
       if (parallel_ghost != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::ghost_destroy(
-            parallel_ghost);
+          dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
 
       if (parallel_forest != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::destroy(parallel_forest);
+          dealii::internal::amr::forest_destroy<dim>(&parallel_forest);
           parallel_forest = nullptr;
         }
 
       if (connectivity != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::connectivity_destroy(
+          dealii::internal::amr::functions<dim>::connectivity_destroy(
             connectivity);
           connectivity = nullptr;
         }
@@ -1865,43 +1620,40 @@ namespace parallel
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::execute_transfer(
-      const typename dealii::internal::p4est::types<dim>::forest
-        *parallel_forest,
-      const typename dealii::internal::p4est::types<dim>::gloidx
-        *previous_global_first_quadrant)
+      const typename dealii::internal::amr::types<dim>::forest *parallel_forest,
+      const typename dealii::internal::amr::types<dim>::gloidx
+        *previous_global_first_element)
     {
       Assert(this->data_serializer.sizes_fixed_cumulative.size() > 0,
              ExcMessage("No data has been packed!"));
 
       // Resize memory according to the data that we will receive.
       this->data_serializer.dest_data_fixed.resize(
-        parallel_forest->local_num_quadrants *
+        dealii::internal::amr::get_num_leafs<dim>(parallel_forest) *
         this->data_serializer.sizes_fixed_cumulative.back());
 
       // Execute non-blocking fixed size transfer.
-      typename dealii::internal::p4est::types<dim>::transfer_context
-        *tf_context;
-      tf_context =
-        dealii::internal::p4est::functions<dim>::transfer_fixed_begin(
-          parallel_forest->global_first_quadrant,
-          previous_global_first_quadrant,
-          parallel_forest->mpicomm,
-          0,
-          this->data_serializer.dest_data_fixed.data(),
-          this->data_serializer.src_data_fixed.data(),
-          this->data_serializer.sizes_fixed_cumulative.back());
+      typename dealii::internal::amr::types<dim>::transfer_context *tf_context;
+      tf_context = dealii::internal::amr::functions<dim>::transfer_fixed_begin(
+        parallel_forest->global_first_quadrant,
+        previous_global_first_element,
+        parallel_forest->mpicomm,
+        0,
+        this->data_serializer.dest_data_fixed.data(),
+        this->data_serializer.src_data_fixed.data(),
+        this->data_serializer.sizes_fixed_cumulative.back());
 
       if (this->data_serializer.variable_size_data_stored)
         {
           // Resize memory according to the data that we will receive.
           this->data_serializer.dest_sizes_variable.resize(
-            parallel_forest->local_num_quadrants);
+            dealii::internal::amr::get_num_leafs<dim>(parallel_forest));
 
           // Execute fixed size transfer of data sizes for variable size
           // transfer.
-          dealii::internal::p4est::functions<dim>::transfer_fixed(
+          dealii::internal::amr::functions<dim>::transfer_fixed(
             parallel_forest->global_first_quadrant,
-            previous_global_first_quadrant,
+            previous_global_first_element,
             parallel_forest->mpicomm,
             1,
             this->data_serializer.dest_sizes_variable.data(),
@@ -1909,7 +1661,7 @@ namespace parallel
             sizeof(unsigned int));
         }
 
-      dealii::internal::p4est::functions<dim>::transfer_fixed_end(tf_context);
+      dealii::internal::amr::functions<dim>::transfer_fixed_end(tf_context);
 
       // Release memory of previously packed data.
       this->data_serializer.src_data_fixed.clear();
@@ -1924,9 +1676,9 @@ namespace parallel
                             std::vector<int>::size_type(0)));
 
           // Execute variable size transfer.
-          dealii::internal::p4est::functions<dim>::transfer_custom(
+          dealii::internal::amr::functions<dim>::transfer_custom(
             parallel_forest->global_first_quadrant,
-            previous_global_first_quadrant,
+            previous_global_first_element,
             parallel_forest->mpicomm,
             1,
             this->data_serializer.dest_data_variable.data(),
@@ -1975,8 +1727,8 @@ namespace parallel
                     "To use this function the triangulation's flag "
                     "Settings::communicate_vertices_to_p4est must be set."));
 
-      dealii::internal::p4est::functions<dim>::vtk_write_file(
-        parallel_forest, nullptr, file_basename.c_str());
+      dealii::internal::amr::vtk_write_file<dim>(parallel_forest,
+                                                 file_basename.c_str());
     }
 
 
@@ -1993,8 +1745,13 @@ namespace parallel
       Assert(this->n_cells() > 0,
              ExcMessage("Can not save() an empty Triangulation."));
 
+      // the global index of the first locally owned cell and the number of
+      // all active cells, in the order of the forest
       const int myrank =
         Utilities::MPI::this_mpi_process(this->mpi_communicator);
+      const auto global_first_cell =
+        parallel_forest->global_first_quadrant[myrank];
+      const auto global_num_cells = parallel_forest->global_num_quadrants;
 
       // signal that serialization is going to happen
       this->signals.pre_distributed_save();
@@ -2021,13 +1778,15 @@ namespace parallel
         }
 
       // Save cell attached data.
-      this->save_attached_data(parallel_forest->global_first_quadrant[myrank],
-                               parallel_forest->global_num_quadrants,
+      this->save_attached_data(global_first_cell,
+                               global_num_cells,
                                file_basename);
 
-      dealii::internal::p4est::functions<dim>::save(file_basename.c_str(),
-                                                    parallel_forest,
-                                                    false);
+      // t8code cannot save a forest itself: this writes the leaves of the
+      // forest, see there
+      dealii::internal::amr::functions<dim>::save(file_basename.c_str(),
+                                                  parallel_forest,
+                                                  false);
 
       // signal that serialization has finished
       this->signals.post_distributed_save();
@@ -2048,22 +1807,17 @@ namespace parallel
         ExcMessage(
           "Triangulation may only contain coarse cells when calling load()."));
 
-      const int myrank =
-        Utilities::MPI::this_mpi_process(this->mpi_communicator);
-
       // signal that de-serialization is going to happen
       this->signals.pre_distributed_load();
 
       if (parallel_ghost != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::ghost_destroy(
-            parallel_ghost);
+          dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
-      dealii::internal::p4est::functions<dim>::destroy(parallel_forest);
+      dealii::internal::amr::forest_destroy<dim>(&parallel_forest);
       parallel_forest = nullptr;
-      dealii::internal::p4est::functions<dim>::connectivity_destroy(
-        connectivity);
+      dealii::internal::amr::functions<dim>::connectivity_destroy(connectivity);
       connectivity = nullptr;
 
       unsigned int version, numcpus, attached_count_fixed,
@@ -2089,23 +1843,22 @@ namespace parallel
       this->cell_attached_data.n_attached_deserialize =
         attached_count_fixed + attached_count_variable;
 
-      parallel_forest = dealii::internal::p4est::functions<dim>::load_ext(
-        file_basename.c_str(),
-        this->mpi_communicator,
-        0,
-        0,
-        1,
-        0,
-        this,
-        &connectivity);
+      parallel_forest =
+        dealii::internal::amr::functions<dim>::load_ext(file_basename.c_str(),
+                                                        this->mpi_communicator,
+                                                        0,
+                                                        0,
+                                                        1,
+                                                        0,
+                                                        this,
+                                                        &connectivity);
 
       // We partition the p4est mesh that it conforms to the requirements of the
       // deal.II mesh, i.e., partition for coarsening.
       // This function call is optional.
-      dealii::internal::p4est::functions<dim>::partition(
-        parallel_forest,
-        /* prepare coarsening */ 1,
-        /* weight_callback */ nullptr);
+      parallel_forest =
+        dealii::internal::amr::partition<dim>(parallel_forest,
+                                              /* weight_callback */ nullptr);
 
       try
         {
@@ -2119,9 +1872,15 @@ namespace parallel
         }
 
       // Load attached cell data, if any was stored.
-      this->load_attached_data(parallel_forest->global_first_quadrant[myrank],
-                               parallel_forest->global_num_quadrants,
-                               parallel_forest->local_num_quadrants,
+      const int myrank =
+        Utilities::MPI::this_mpi_process(this->mpi_communicator);
+      const auto global_first_cell =
+        parallel_forest->global_first_quadrant[myrank];
+      const auto global_num_cells = parallel_forest->global_num_quadrants;
+      this->load_attached_data(global_first_cell,
+                               global_num_cells,
+                               dealii::internal::amr::get_num_leafs<dim>(
+                                 parallel_forest),
                                file_basename,
                                attached_count_fixed,
                                attached_count_variable);
@@ -2134,11 +1893,10 @@ namespace parallel
     }
 
 
-
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::load(
-      const typename dealii::internal::p4est::types<dim>::forest *forest)
+      const typename dealii::internal::amr::types<dim>::forest *forest)
     {
       Assert(this->n_cells() > 0,
              ExcMessage(
@@ -2152,24 +1910,25 @@ namespace parallel
       // clear the old forest
       if (parallel_ghost != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::ghost_destroy(
-            parallel_ghost);
+          dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
-      dealii::internal::p4est::functions<dim>::destroy(parallel_forest);
+      dealii::internal::amr::forest_destroy<dim>(&parallel_forest);
       parallel_forest = nullptr;
 
       // note: we can keep the connectivity, since the coarse grid does not
       // change
 
       // create deep copy of the new forest
-      typename dealii::internal::p4est::types<dim>::forest *temp =
-        const_cast<typename dealii::internal::p4est::types<dim>::forest *>(
+      typename dealii::internal::amr::types<dim>::forest *temp =
+        const_cast<typename dealii::internal::amr::types<dim>::forest *>(
           forest);
       parallel_forest =
-        dealii::internal::p4est::functions<dim>::copy_forest(temp, false);
+        dealii::internal::amr::functions<dim>::copy_forest(temp, false);
+      // TODOP4
       parallel_forest->connectivity = connectivity;
-      parallel_forest->user_pointer = this;
+      dealii::internal::amr::forest_set_user_pointer<dim>(parallel_forest,
+                                                          this);
 
       try
         {
@@ -2197,7 +1956,7 @@ namespace parallel
                "Can't produce a check sum when no forest is created yet."));
 
       auto checksum =
-        dealii::internal::p4est::functions<dim>::checksum(parallel_forest);
+        dealii::internal::amr::functions<dim>::checksum(parallel_forest);
 
 #  if !DEAL_II_P4EST_VERSION_GTE(2, 8, 6, 0)
       /*
@@ -2217,7 +1976,7 @@ namespace parallel
 
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
-    const typename dealii::internal::p4est::types<dim>::forest
+    const typename dealii::internal::amr::types<dim>::forest
       *Triangulation<dim, spacedim>::get_p4est() const
     {
       Assert(parallel_forest != nullptr,
@@ -2225,32 +1984,13 @@ namespace parallel
       return parallel_forest;
     }
 
-
-
-    template <int dim, int spacedim>
-    DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
-    typename dealii::internal::p4est::types<dim>::tree
-      *Triangulation<dim, spacedim>::init_tree(
-        const int dealii_coarse_cell_index) const
-    {
-      const unsigned int tree_index =
-        coarse_cell_to_p4est_tree_permutation[dealii_coarse_cell_index];
-      typename dealii::internal::p4est::types<dim>::tree *tree =
-        static_cast<typename dealii::internal::p4est::types<dim>::tree *>(
-          sc_array_index(parallel_forest->trees, tree_index));
-
-      return tree;
-    }
-
-
-
-    // Note: this has been added here to prevent that these functions
-    // appear in the Doxygen documentation of dealii::Triangulation
+// Note: this has been added here to prevent that these functions
+// appear in the Doxygen documentation of dealii::Triangulation
 #  ifndef DOXYGEN
 
     template <>
     void
-    Triangulation<2, 2>::copy_new_triangulation_to_p4est(
+    Triangulation<2, 2>::copy_new_triangulation_to_amr(
       std::integral_constant<int, 2>)
     {
       const unsigned int dim = 2, spacedim = 2;
@@ -2267,7 +2007,7 @@ namespace parallel
                             unsigned int>>>
         vertex_to_cell;
       get_vertex_to_cell_mappings(*this, vertex_touch_count, vertex_to_cell);
-      const dealii::internal::p4est::types<2>::locidx num_vtt =
+      const dealii::internal::amr::types<2>::locidx num_vtt =
         std::accumulate(vertex_touch_count.begin(),
                         vertex_touch_count.end(),
                         0u);
@@ -2277,7 +2017,7 @@ namespace parallel
       // in optimized mode)
       const bool set_vertex_info = this->are_vertices_communicated_to_p4est();
 
-      connectivity = dealii::internal::p4est::functions<2>::connectivity_new(
+      connectivity = dealii::internal::amr::functions<2>::connectivity_new(
         (set_vertex_info == true ? this->n_vertices() : 0),
         this->n_cells(0),
         this->n_vertices(),
@@ -2290,14 +2030,14 @@ namespace parallel
                                set_vertex_info,
                                connectivity);
 
-      Assert(p4est_connectivity_is_valid(connectivity) == 1,
-             ExcInternalError());
+      //      Assert(p4est_connectivity_is_valid(connectivity) == 1,
+      //             ExcInternalError());
 
       // now create a forest out of the connectivity data structure
-      parallel_forest = dealii::internal::p4est::functions<2>::new_forest(
+      parallel_forest = dealii::internal::amr::functions<2>::new_forest(
         this->mpi_communicator,
         connectivity,
-        /* minimum initial number of quadrants per tree */ 0,
+        /* minimum initial number of elements per tree */ 0,
         /* minimum level of upfront refinement */ 0,
         /* use uniform upfront refinement */ 1,
         /* user_data_size = */ 0,
@@ -2311,7 +2051,7 @@ namespace parallel
     // specialize the dim template argument, but let spacedim open
     template <>
     void
-    Triangulation<2, 3>::copy_new_triangulation_to_p4est(
+    Triangulation<2, 3>::copy_new_triangulation_to_amr(
       std::integral_constant<int, 2>)
     {
       const unsigned int dim = 2, spacedim = 3;
@@ -2328,7 +2068,7 @@ namespace parallel
                             unsigned int>>>
         vertex_to_cell;
       get_vertex_to_cell_mappings(*this, vertex_touch_count, vertex_to_cell);
-      const dealii::internal::p4est::types<2>::locidx num_vtt =
+      const dealii::internal::amr::types<2>::locidx num_vtt =
         std::accumulate(vertex_touch_count.begin(),
                         vertex_touch_count.end(),
                         0u);
@@ -2338,7 +2078,7 @@ namespace parallel
       // in optimized mode)
       const bool set_vertex_info = this->are_vertices_communicated_to_p4est();
 
-      connectivity = dealii::internal::p4est::functions<2>::connectivity_new(
+      connectivity = dealii::internal::amr::functions<2>::connectivity_new(
         (set_vertex_info == true ? this->n_vertices() : 0),
         this->n_cells(0),
         this->n_vertices(),
@@ -2355,10 +2095,10 @@ namespace parallel
              ExcInternalError());
 
       // now create a forest out of the connectivity data structure
-      parallel_forest = dealii::internal::p4est::functions<2>::new_forest(
+      parallel_forest = dealii::internal::amr::functions<2>::new_forest(
         this->mpi_communicator,
         connectivity,
-        /* minimum initial number of quadrants per tree */ 0,
+        /* minimum initial number of elements per tree */ 0,
         /* minimum level of upfront refinement */ 0,
         /* use uniform upfront refinement */ 1,
         /* user_data_size = */ 0,
@@ -2370,7 +2110,7 @@ namespace parallel
 
     template <>
     void
-    Triangulation<3, 3>::copy_new_triangulation_to_p4est(
+    Triangulation<3, 3>::copy_new_triangulation_to_amr(
       std::integral_constant<int, 3>)
     {
       const int dim = 3, spacedim = 3;
@@ -2386,7 +2126,7 @@ namespace parallel
         std::pair<Triangulation<3>::active_cell_iterator, unsigned int>>>
         vertex_to_cell;
       get_vertex_to_cell_mappings(*this, vertex_touch_count, vertex_to_cell);
-      const dealii::internal::p4est::types<2>::locidx num_vtt =
+      const dealii::internal::amr::types<2>::locidx num_vtt =
         std::accumulate(vertex_touch_count.begin(),
                         vertex_touch_count.end(),
                         0u);
@@ -2396,13 +2136,13 @@ namespace parallel
         std::pair<Triangulation<3>::active_cell_iterator, unsigned int>>>
         edge_to_cell;
       get_edge_to_cell_mappings(*this, edge_touch_count, edge_to_cell);
-      const dealii::internal::p4est::types<2>::locidx num_ett =
+      const dealii::internal::amr::types<2>::locidx num_ett =
         std::accumulate(edge_touch_count.begin(), edge_touch_count.end(), 0u);
 
       // now create a connectivity object with the right sizes for all arrays
       const bool set_vertex_info = this->are_vertices_communicated_to_p4est();
 
-      connectivity = dealii::internal::p4est::functions<3>::connectivity_new(
+      connectivity = dealii::internal::amr::functions<3>::connectivity_new(
         (set_vertex_info == true ? this->n_vertices() : 0),
         this->n_cells(0),
         this->n_active_lines(),
@@ -2487,10 +2227,10 @@ namespace parallel
              ExcInternalError());
 
       // now create a forest out of the connectivity data structure
-      parallel_forest = dealii::internal::p4est::functions<3>::new_forest(
+      parallel_forest = dealii::internal::amr::functions<3>::new_forest(
         this->mpi_communicator,
         connectivity,
-        /* minimum initial number of quadrants per tree */ 0,
+        /* minimum initial number of elements per tree */ 0,
         /* minimum level of upfront refinement */ 0,
         /* use uniform upfront refinement */ 1,
         /* user_data_size = */ 0,
@@ -2810,9 +2550,16 @@ namespace parallel
       typename Triangulation<dim, spacedim>::MeshSmoothing save_smooth =
         this->smooth_grid;
 
+      // matching the deal.II mesh with the forest looks up many elements in
+      // the leaves of the trees
+      const dealii::internal::amr::TreeLookupScope<dim> lookup_scope(
+        parallel_forest);
+
       // We will refine manually to match the p4est further down, which
-      // obeys a level difference of 2 at each vertex (see the balance call
-      // to p4est). We can disable this here so we store fewer artificial
+      // obeys a level difference of 2 at each vertex (p4est), or at each
+      // edge and at each vertex only with limit_level_difference_at_vertices
+      // (t8code), see the balance call to p4est/t8code.
+      // We can disable this here so we store fewer artificial
       // cells (in some cases).
       // For geometric multigrid it turns out that
       // we will miss level cells at shared vertices if we ignore this.
@@ -2865,18 +2612,18 @@ namespace parallel
       // query p4est for the ghost cells
       if (parallel_ghost != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::ghost_destroy(
-            parallel_ghost);
+          dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
-      parallel_ghost = dealii::internal::p4est::functions<dim>::ghost_new(
-        parallel_forest,
-        (dim == 2 ? typename dealii::internal::p4est::types<dim>::balance_type(
-                      P4EST_CONNECT_CORNER) :
-                    typename dealii::internal::p4est::types<dim>::balance_type(
-                      P8EST_CONNECT_CORNER)));
+      parallel_ghost = dealii::internal::amr::ghost_new<dim>(parallel_forest);
 
-      Assert(parallel_ghost, ExcInternalError());
+      // a process without elements in the forest has no ghost layer (with
+      // t8code); the deal.II triangulation still shows the old mesh here
+      Assert(this->n_subdomains == 1 ||
+               dealii::internal::amr::get_num_leafs<dim>(parallel_forest) ==
+                 0 ||
+               parallel_ghost != nullptr,
+             ExcInternalError());
 
 
       // set all cells to artificial. we will later set it to the correct
@@ -2888,13 +2635,17 @@ namespace parallel
         {
           for (const auto &cell : this->cell_iterators_on_level(0))
             {
-              // if this processor stores no part of the forest that comes out
-              // of this coarse grid cell, then we need to delete all children
-              // of this cell (the coarse grid cell remains)
-              if (tree_exists_locally<dim, spacedim>(
-                    parallel_forest,
-                    coarse_cell_to_p4est_tree_permutation[cell->index()]) ==
-                  false)
+              typename dealii::internal::amr::types<dim>::gloidx gtreeid =
+                coarse_cell_to_p4est_tree_permutation[cell->index()];
+              typename dealii::internal::amr::types<dim>::locidx ltreeid =
+                dealii::internal::amr::global_to_local_tree<dim>(
+                  parallel_forest, gtreeid);
+              // if this processor stores no part of
+              // the forest that comes out of this coarse grid cell, then we
+              // need to delete all children of this cell (the coarse grid cell
+              // remains)
+              if (dealii::internal::amr::tree_exists_locally<dim>(
+                    parallel_forest, gtreeid) == false)
                 {
                   delete_all_children<dim, spacedim>(cell);
                   if (cell->is_active())
@@ -2906,28 +2657,37 @@ namespace parallel
                   // this processor stores at least a part of the tree that
                   // comes out of this cell.
 
-                  typename dealii::internal::p4est::types<dim>::quadrant
+                  typename dealii::internal::amr::types<dim>::element
                     p4est_coarse_cell;
-                  typename dealii::internal::p4est::types<dim>::tree *tree =
-                    init_tree(cell->index());
 
-                  dealii::internal::p4est::init_coarse_quadrant<dim>(
-                    p4est_coarse_cell);
+                  typename dealii::internal::amr::types<dim>::tree tree =
+                    dealii::internal::amr::forest_get_tree<dim>(parallel_forest,
+                                                                ltreeid);
 
-                  match_tree_recursively<dim, spacedim>(*tree,
+                  const auto eclass =
+                    dealii::internal::amr::get_eclass<dim>(parallel_forest,
+                                                           ltreeid);
+
+
+                  dealii::internal::amr::init_coarse_element<dim>(
+                    parallel_forest, eclass, &p4est_coarse_cell);
+
+                  match_tree_recursively<dim, spacedim>(tree,
                                                         cell,
                                                         p4est_coarse_cell,
-                                                        *parallel_forest,
-                                                        this->my_subdomain);
+                                                        parallel_forest,
+                                                        this->my_subdomain,
+                                                        0 /*dealii_type*/);
                 }
             }
 
           // check mesh for ghost cells, refine as necessary. iterate over
-          // every ghostquadrant, find corresponding deal coarsecell and
+          // every ghostelement, find corresponding deal coarsecell and
           // recurse.
-          typename dealii::internal::p4est::types<dim>::quadrant *quadr;
-          types::subdomain_id                                  ghost_owner = 0;
-          typename dealii::internal::p4est::types<dim>::topidx ghost_tree  = 0;
+          typename dealii::internal::amr::types<dim>::element
+                             *local_ghost_element;
+          types::subdomain_id ghost_owner                               = 0;
+          typename dealii::internal::amr::types<dim>::topidx ghost_tree = 0;
 
           for (unsigned int g_idx = 0;
                g_idx < parallel_ghost->ghosts.elem_count;
@@ -2940,27 +2700,35 @@ namespace parallel
                                 parallel_ghost->tree_offsets[ghost_tree + 1]))
                 ++ghost_tree;
 
-              quadr = static_cast<
-                typename dealii::internal::p4est::types<dim>::quadrant *>(
+              local_ghost_element = static_cast<
+                typename dealii::internal::amr::types<dim>::element *>(
                 sc_array_index(&parallel_ghost->ghosts, g_idx));
 
               unsigned int coarse_cell_index =
                 p4est_tree_to_coarse_cell_permutation[ghost_tree];
-
-              match_quadrant<dim, spacedim>(this,
-                                            coarse_cell_index,
-                                            *quadr,
-                                            ghost_owner);
+              typename dealii::internal::amr::types<dim>::eclass ghost_eclass =
+                0;
+              {
+                match_element<dim, spacedim>(this,
+                                             coarse_cell_index,
+                                             parallel_forest,
+                                             *local_ghost_element,
+                                             ghost_eclass,
+                                             ghost_owner);
+              }
             }
 
+
+
           // Fix all the flags to make sure we have a consistent local
-          // mesh. For some reason periodic boundaries involving artificial
-          // cells are not obeying the 2:1 ratio that we require (and that is
-          // enforced by p4est between active cells). So, here we will loop
-          // refining across periodic boundaries until 2:1 is satisfied. Note
-          // that we are using the base class (sequential) prepare and execute
-          // calls here, not involving communication, because we are only
-          // trying to recreate a local triangulation from the p4est data.
+          // mesh. For some reason periodic boundaries involving
+          // artificial cells are not obeying the 2:1 ratio that we
+          // require (and that is enforced by p4est between active cells).
+          // So, here we will loop refining across periodic boundaries
+          // until 2:1 is satisfied. Note that we are using the base class
+          // (sequential) prepare and execute calls here, not involving
+          // communication, because we are only trying to recreate a local
+          // triangulation from the p4est data.
           {
             bool         mesh_changed = true;
             unsigned int loop_counter = 0;
@@ -2975,10 +2743,10 @@ namespace parallel
                 mesh_changed =
                   enforce_mesh_balance_over_periodic_boundaries(*this);
 
-                // We can't be sure that we won't run into a situation where we
-                // can not reconcile mesh smoothing and balancing of periodic
-                // faces. As we don't know what else to do, at least abort with
-                // an error message.
+                // We can't be sure that we won't run into a situation
+                // where we can not reconcile mesh smoothing and balancing
+                // of periodic faces. As we don't know what else to do, at
+                // least abort with an error message.
                 ++loop_counter;
 
                 AssertThrow(
@@ -3000,6 +2768,16 @@ namespace parallel
                                  cell.coarsen_flag_set();
                         });
 
+          // t8code refines tetrahedra along the inner line (6,8) of the
+          // deal.II numbering (see the child tables in
+          // t8code_wrappers.cc), so do not let deal.II choose the
+          // shortest line
+          for (const auto &cell : this->active_cell_iterators())
+            if (cell->refine_flag_set() &&
+                cell->reference_cell() == ReferenceCells::Tetrahedron)
+              cell->set_refine_choice(static_cast<std::uint8_t>(
+                IsotropicRefinementChoice::cut_tet_68));
+
           // actually do the refinement to change the local mesh by
           // calling the base class refinement function directly
           try
@@ -3016,7 +2794,6 @@ namespace parallel
             }
         }
       while (mesh_changed);
-
       if constexpr (running_in_debug_mode())
         {
           // check if correct number of ghosts is created
@@ -3028,7 +2805,6 @@ namespace parallel
                   cell->subdomain_id() != numbers::artificial_subdomain_id)
                 ++num_ghosts;
             }
-
           Assert(num_ghosts == parallel_ghost->ghosts.elem_count,
                  ExcInternalError());
         }
@@ -3036,16 +2812,16 @@ namespace parallel
 
 
       // fill level_subdomain_ids for geometric multigrid
-      // the level ownership of a cell is defined as the owner if the cell is
-      // active or as the owner of child(0) we need this information for all
-      // our ancestors and the same-level neighbors of our own cells (=level
-      // ghosts)
+      // the level ownership of a cell is defined as the owner if the
+      // cell is active or as the owner of child(0) we need this
+      // information for all our ancestors and the same-level neighbors
+      // of our own cells (=level ghosts)
       if (settings & construct_multigrid_hierarchy)
         {
-          // step 1: We set our own ids all the way down and all the others to
-          // -1. Note that we do not fill other cells we could figure out the
-          // same way, because we might accidentally set an id for a cell that
-          // is not a ghost cell.
+          // step 1: We set our own ids all the way down and all the
+          // others to -1. Note that we do not fill other cells we could
+          // figure out the same way, because we might accidentally set
+          // an id for a cell that is not a ghost cell.
           for (unsigned int lvl = this->n_levels(); lvl > 0;)
             {
               --lvl;
@@ -3068,30 +2844,39 @@ namespace parallel
                 }
             }
 
-          // step 2: make sure all the neighbors to our level_cells exist.
-          // Need to look up in p4est...
+          // step 2: make sure all the neighbors to our level_cells
+          // exist. Need to look up in p4est...
           std::vector<std::vector<bool>> marked_vertices(this->n_levels());
           for (unsigned int lvl = 0; lvl < this->n_levels(); ++lvl)
             marked_vertices[lvl] = mark_locally_active_vertices_on_level(lvl);
 
           for (const auto &cell : this->cell_iterators_on_level(0))
             {
-              typename dealii::internal::p4est::types<dim>::quadrant
+              typename dealii::internal::amr::types<dim>::element
                                  p4est_coarse_cell;
               const unsigned int tree_index =
-                coarse_cell_to_p4est_tree_permutation[cell->index()];
-              typename dealii::internal::p4est::types<dim>::tree *tree =
-                init_tree(cell->index());
+                dealii::internal::amr::global_to_local_tree<dim>(
+                  parallel_forest,
+                  coarse_cell_to_p4est_tree_permutation[cell->index()]);
 
-              dealii::internal::p4est::init_coarse_quadrant<dim>(
-                p4est_coarse_cell);
+              typename dealii::internal::amr::types<dim>::tree tree =
+                dealii::internal::amr::forest_get_tree<dim>(parallel_forest,
+                                                            tree_index);
+
+              const auto eclass =
+                dealii::internal::amr::get_eclass<dim>(parallel_forest,
+                                                       tree_index);
+
+              dealii::internal::amr::init_coarse_element<dim>(
+                parallel_forest, eclass, &p4est_coarse_cell);
+
 
               determine_level_subdomain_id_recursively<dim, spacedim>(
-                *tree,
+                tree,
                 tree_index,
                 cell,
                 p4est_coarse_cell,
-                *parallel_forest,
+                parallel_forest,
                 this->my_subdomain,
                 marked_vertices);
             }
@@ -3103,15 +2888,14 @@ namespace parallel
               for (const auto &cell : this->cell_iterators_on_level(lvl))
                 {
                   if (cell->has_children())
-                    for (unsigned int c = 0;
-                         c < GeometryInfo<dim>::max_children_per_cell;
-                         ++c)
+                    for (unsigned int c = 0; c < cell->n_children(); ++c)
                       {
                         if (cell->child(c)->level_subdomain_id() ==
                             this->locally_owned_subdomain())
                           {
-                            // at least one of the children belongs to us, so
-                            // make sure we set the level subdomain id
+                            // at least one of the children belongs to
+                            // us, so make sure we set the level
+                            // subdomain id
                             const types::subdomain_id mark =
                               cell->child(0)->level_subdomain_id();
                             Assert(mark != numbers::artificial_subdomain_id,
@@ -3129,12 +2913,13 @@ namespace parallel
 
       if constexpr (running_in_debug_mode())
         {
-          // check that our local copy has exactly as many cells as the p4est
-          // original (at least if we are on only one processor); for parallel
-          // computations, we want to check that we have at least as many as
-          // p4est stores locally (in the future we should check that we have
-          // exactly as many non-artificial cells as
-          // parallel_forest->local_num_quadrants)
+          // check that our local copy has exactly as many cells as the
+          // p4est original (at least if we are on only one processor);
+          // for parallel computations, we want to check that we have at
+          // least as many as p4est stores locally (in the future we
+          // should check that we have exactly as many non-artificial
+          // cells as
+          // dealii::internal::amr::get_num_leafs<dim>(parallel_forest))
           {
             const unsigned int total_local_cells = this->n_active_cells();
 
@@ -3142,19 +2927,20 @@ namespace parallel
             if (Utilities::MPI::n_mpi_processes(this->mpi_communicator) == 1)
               {
                 Assert(static_cast<unsigned int>(
-                         parallel_forest->local_num_quadrants) ==
-                         total_local_cells,
+                         dealii::internal::amr::get_num_leafs<dim>(
+                           parallel_forest)) == total_local_cells,
                        ExcInternalError());
               }
             else
               {
                 Assert(static_cast<unsigned int>(
-                         parallel_forest->local_num_quadrants) <=
-                         total_local_cells,
+                         dealii::internal::amr::get_num_leafs<dim>(
+                           parallel_forest)) <= total_local_cells,
                        ExcInternalError());
               }
 
-            // count the number of owned, active cells and compare with p4est.
+            // count the number of owned, active cells and compare with
+            // p4est.
             unsigned int n_owned = 0;
             for (const auto &cell : this->active_cell_iterators())
               {
@@ -3163,22 +2949,24 @@ namespace parallel
               }
 
             Assert(static_cast<unsigned int>(
-                     parallel_forest->local_num_quadrants) == n_owned,
+                     dealii::internal::amr::get_num_leafs<dim>(
+                       parallel_forest)) == n_owned,
                    ExcInternalError());
           }
         }
 
       this->smooth_grid = save_smooth;
 
-      // finally, after syncing the parallel_forest with the triangulation,
-      // also update the cell_relations, which will be used for
-      // repartitioning, further refinement/coarsening, and unpacking
-      // of stored or transferred data.
+      // finally, after syncing the parallel_forest with the
+      // triangulation, also update the cell_relations, which will be
+      // used for repartitioning, further refinement/coarsening, and
+      // unpacking of stored or transferred data.
       update_cell_relations();
     }
 
 
 
+    // TODO
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     types::subdomain_id
@@ -3192,13 +2980,13 @@ namespace parallel
     }
 
 
-
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     std::vector<types::subdomain_id> Triangulation<dim, spacedim>::
       find_point_owner_rank(const std::vector<Point<dim>> &points)
     {
-      // We can only use this function if vertices are communicated to p4est
+      // We can only use this function if vertices are communicated to
+      // p4est
       AssertThrow(this->are_vertices_communicated_to_p4est(),
                   ExcMessage(
                     "Vertices need to be communicated to p4est to use this "
@@ -3218,7 +3006,8 @@ namespace parallel
       // Create object for callback
       PartitionSearch<dim> partition_search;
 
-      // Pointer should be this triangulation before we set it to something else
+      // Pointer should be this triangulation before we set it to
+      // something else
       Assert(parallel_forest->user_pointer == this, ExcInternalError());
 
       // re-assign p4est's user pointer
@@ -3229,8 +3018,8 @@ namespace parallel
       //
       // pointer to an array of points.
       sc_array_t *point_sc_array;
-      // allocate memory for a number of dim-dimensional points including their
-      // MPI rank, i.e., dim + 1 fields
+      // allocate memory for a number of dim-dimensional points including
+      // their MPI rank, i.e., dim + 1 fields
       point_sc_array =
         sc_array_new_count(sizeof(double[dim + 1]), points.size());
 
@@ -3250,11 +3039,11 @@ namespace parallel
           this_sc_point[dim] = -1.0; // owner rank
         }
 
-      dealii::internal::p4est::functions<dim>::search_partition(
+      dealii::internal::amr::functions<dim>::search_partition(
         parallel_forest,
-        /* execute quadrant function when leaving quadrant */
+        /* execute element function when leaving element */
         static_cast<int>(false),
-        &PartitionSearch<dim>::local_quadrant_fn,
+        &PartitionSearch<dim>::local_element_fn,
         &PartitionSearch<dim>::local_point_fn,
         point_sc_array);
 
@@ -3287,7 +3076,6 @@ namespace parallel
     }
 
 
-
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::execute_coarsening_and_refinement()
@@ -3306,13 +3094,16 @@ namespace parallel
 
       // safety check: p4est has an upper limit on the level of a cell
       if (this->n_levels() ==
-          dealii::internal::p4est::functions<dim>::max_level)
+          dealii::internal::amr::functions<dim>::get_max_level(parallel_forest))
         {
           for (typename Triangulation<dim, spacedim>::active_cell_iterator
                  cell = this->begin_active(
-                   dealii::internal::p4est::functions<dim>::max_level - 1);
+                   dealii::internal::amr::functions<dim>::get_max_level(
+                     parallel_forest) -
+                   1);
                cell !=
-               this->end(dealii::internal::p4est::functions<dim>::max_level -
+               this->end(dealii::internal::amr::functions<dim>::get_max_level(
+                           parallel_forest) -
                          1);
                ++cell)
             {
@@ -3329,8 +3120,8 @@ namespace parallel
       this->signals.pre_distributed_refinement();
 
       // now do the work we're supposed to do when we are in charge
-      // make sure all flags are cleared on cells we don't own, since nothing
-      // good can come of that if they are still around
+      // make sure all flags are cleared on cells we don't own, since
+      // nothing good can come of that if they are still around
       for (const auto &cell : this->active_cell_iterators())
         if (cell->is_ghost() || cell->is_artificial())
           {
@@ -3338,83 +3129,60 @@ namespace parallel
             cell->clear_coarsen_flag();
           }
 
-
-      // count how many cells will be refined and coarsened, and allocate that
-      // much memory
-      RefineAndCoarsenList<dim, spacedim> refine_and_coarsen_list(
-        *this, p4est_tree_to_coarse_cell_permutation, this->my_subdomain);
-
-      // copy refine and coarsen flags into p4est and execute the refinement
-      // and coarsening. this uses the refine_and_coarsen_list just built,
-      // which is communicated to the callback functions through
-      // p4est's user_pointer object
-      Assert(parallel_forest->user_pointer == this, ExcInternalError());
-      parallel_forest->user_pointer = &refine_and_coarsen_list;
-
       if (parallel_ghost != nullptr)
         {
-          dealii::internal::p4est::functions<dim>::ghost_destroy(
-            parallel_ghost);
+          dealii::internal::amr::ghost_destroy<dim>(&parallel_ghost);
           parallel_ghost = nullptr;
         }
-      dealii::internal::p4est::functions<dim>::refine(
-        parallel_forest,
-        /* refine_recursive */ false,
-        &RefineAndCoarsenList<dim, spacedim>::refine_callback,
-        /*init_callback=*/nullptr);
-      dealii::internal::p4est::functions<dim>::coarsen(
-        parallel_forest,
-        /* coarsen_recursive */ false,
-        &RefineAndCoarsenList<dim, spacedim>::coarsen_callback,
-        /*init_callback=*/nullptr);
 
-      // make sure all cells in the lists have been consumed
-      Assert(refine_and_coarsen_list.pointers_are_at_end(), ExcInternalError());
+      parallel_forest =
+        dealii::internal::amr::adapt<dim>(parallel_forest, this);
 
-      // reset the pointer
-      parallel_forest->user_pointer = this;
 
-      // enforce 2:1 hanging node condition
-      dealii::internal::p4est::functions<dim>::balance(
+      // enforce 2:1 hanging node condition across faces and edges, and
+      // across vertices if requested by the mesh smoothing (always for
+      // multigrid, see the constructor); p4est always balances across
+      // vertices
+      // With t8code, the forest needs a ghost layer for
+      // copy_local_forest_to_triangulation; the partition below builds
+      // one, so the balance only does without repartitioning.
+      parallel_forest = dealii::internal::amr::balance_full<dim>(
         parallel_forest,
-        /* face and corner balance */
-        (dim == 2 ? typename dealii::internal::p4est::types<dim>::balance_type(
-                      P4EST_CONNECT_FULL) :
-                    typename dealii::internal::p4est::types<dim>::balance_type(
-                      P8EST_CONNECT_FULL)),
-        /*init_callback=*/nullptr);
+        this->smooth_grid &
+          dealii::Triangulation<dim,
+                                spacedim>::limit_level_difference_at_vertices,
+        (settings & no_automatic_repartitioning) != 0);
 
       // since refinement and/or coarsening on the parallel forest
-      // has happened, we need to update the quadrant cell relations
+      // has happened, we need to update the element cell relations
       update_cell_relations();
 
-      // signals that parallel_forest has been refined and cell relations have
-      // been updated
+      // signals that parallel_forest has been refined and cell relations
+      // have been updated
       this->signals.post_p4est_refinement();
 
       // before repartitioning the mesh, save a copy of the current positions
-      // of quadrants only if data needs to be transferred later
-      std::vector<typename dealii::internal::p4est::types<dim>::gloidx>
-        previous_global_first_quadrant;
+      // of elements only if data needs to be transferred later
+      std::vector<typename dealii::internal::amr::types<dim>::gloidx>
+        previous_global_first_element;
 
       if (this->cell_attached_data.n_attached_data_sets > 0)
         {
-          previous_global_first_quadrant.resize(parallel_forest->mpisize + 1);
-          std::memcpy(previous_global_first_quadrant.data(),
+          previous_global_first_element.resize(parallel_forest->mpisize + 1);
+          std::memcpy(previous_global_first_element.data(),
                       parallel_forest->global_first_quadrant,
                       sizeof(
-                        typename dealii::internal::p4est::types<dim>::gloidx) *
+                        typename dealii::internal::amr::types<dim>::gloidx) *
                         (parallel_forest->mpisize + 1));
         }
 
       if (!(settings & no_automatic_repartitioning))
         {
-          // partition the new mesh between all processors. If cell weights
-          // have not been given balance the number of cells.
+          // partition the new mesh between all processors. If cell
+          // weights have not been given balance the number of cells.
           if (this->signals.weight.empty())
-            dealii::internal::p4est::functions<dim>::partition(
+            parallel_forest = dealii::internal::amr::partition<dim>(
               parallel_forest,
-              /* prepare coarsening */ 1,
               /* weight_callback */ nullptr);
           else
             {
@@ -3432,22 +3200,22 @@ namespace parallel
 
               PartitionWeights<dim, spacedim> partition_weights(cell_weights);
 
-              // attach (temporarily) a pointer to the cell weights through
-              // p4est's user_pointer object
-              Assert(parallel_forest->user_pointer == this, ExcInternalError());
-              parallel_forest->user_pointer = &partition_weights;
+              // attach (temporarily) a pointer to the cell weights
+              // through p4est's user_pointer object
+              Assert(dealii::internal::amr::forest_get_user_pointer<dim>(
+                       parallel_forest) == this,
+                     ExcInternalError());
+              dealii::internal::amr::forest_set_user_pointer<dim>(
+                parallel_forest, &partition_weights);
 
-              dealii::internal::p4est::functions<dim>::partition(
+              parallel_forest = dealii::internal::amr::partition<dim>(
                 parallel_forest,
-                /* prepare coarsening */ 1,
                 /* weight_callback */
                 &PartitionWeights<dim, spacedim>::cell_weight);
 
               // release data
-              dealii::internal::p4est::functions<dim>::reset_data(
-                parallel_forest, 0, nullptr, nullptr);
-              // reset the user pointer to its previous state
-              parallel_forest->user_pointer = this;
+              dealii::internal::amr::forest_set_user_pointer<dim>(
+                parallel_forest, nullptr);
             }
         }
 
@@ -3476,8 +3244,8 @@ namespace parallel
         }
       catch (const typename Triangulation<dim>::DistortedCellList &)
         {
-          // the underlying triangulation should not be checking for distorted
-          // cells
+          // the underlying triangulation should not be checking for
+          // distorted cells
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
@@ -3485,17 +3253,16 @@ namespace parallel
       if (this->cell_attached_data.n_attached_data_sets > 0)
         {
           this->execute_transfer(parallel_forest,
-                                 previous_global_first_quadrant.data());
-
+                                 previous_global_first_element.data());
           // also update the CellStatus information on the new mesh
           this->data_serializer.unpack_cell_status(this->local_cell_relations);
         }
 
       if constexpr (running_in_debug_mode())
         {
-          // Check that we know the level subdomain ids of all our neighbors.
-          // This also involves coarser cells that share a vertex if they are
-          // active.
+          // Check that we know the level subdomain ids of all our
+          // neighbors. This also involves coarser cells that share a
+          // vertex if they are active.
           //
           // Example (M= my, O=other):
           //         *------*
@@ -3595,32 +3362,33 @@ namespace parallel
       this->signals.pre_distributed_repartition();
 
       // before repartitioning the mesh, save a copy of the current positions
-      // of quadrants only if data needs to be transferred later
-      std::vector<typename dealii::internal::p4est::types<dim>::gloidx>
-        previous_global_first_quadrant;
+      // of elements only if data needs to be transferred later
+      std::vector<typename dealii::internal::amr::types<dim>::gloidx>
+        previous_global_first_element;
 
       if (this->cell_attached_data.n_attached_data_sets > 0)
         {
-          previous_global_first_quadrant.resize(parallel_forest->mpisize + 1);
-          std::memcpy(previous_global_first_quadrant.data(),
+          previous_global_first_element.resize(parallel_forest->mpisize + 1);
+          std::memcpy(previous_global_first_element.data(),
                       parallel_forest->global_first_quadrant,
                       sizeof(
-                        typename dealii::internal::p4est::types<dim>::gloidx) *
+                        typename dealii::internal::amr::types<dim>::gloidx) *
                         (parallel_forest->mpisize + 1));
         }
+
+
 
       if (this->signals.weight.empty())
         {
           // no cell weights given -- call p4est's 'partition' without a
           // callback for cell weights
-          dealii::internal::p4est::functions<dim>::partition(
+          parallel_forest = dealii::internal::amr::partition<dim>(
             parallel_forest,
-            /* prepare coarsening */ 1,
             /* weight_callback */ nullptr);
         }
       else
         {
-          // get cell weights for a weighted repartitioning.
+          //  get cell weights for a weighted repartitioning.
           const std::vector<unsigned int> cell_weights = get_cell_weights();
 
           // verify that the global sum of weights is larger than 0
@@ -3636,17 +3404,20 @@ namespace parallel
 
           // attach (temporarily) a pointer to the cell weights through
           // p4est's user_pointer object
-          Assert(parallel_forest->user_pointer == this, ExcInternalError());
-          parallel_forest->user_pointer = &partition_weights;
+          Assert(dealii::internal::amr::forest_get_user_pointer<dim>(
+                   parallel_forest) == this,
+                 ExcInternalError());
+          dealii::internal::amr::forest_set_user_pointer<dim>(
+            parallel_forest, &partition_weights);
 
-          dealii::internal::p4est::functions<dim>::partition(
+          parallel_forest = dealii::internal::amr::partition<dim>(
             parallel_forest,
-            /* prepare coarsening */ 1,
             /* weight_callback */
             &PartitionWeights<dim, spacedim>::cell_weight);
 
           // reset the user pointer to its previous state
-          parallel_forest->user_pointer = this;
+          dealii::internal::amr::forest_set_user_pointer<dim>(parallel_forest,
+                                                              this);
         }
 
       // pack data before triangulation gets updated
@@ -3665,8 +3436,8 @@ namespace parallel
         }
       catch (const typename Triangulation<dim>::DistortedCellList &)
         {
-          // the underlying triangulation should not be checking for distorted
-          // cells
+          // the underlying triangulation should not be checking for
+          // distorted cells
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
@@ -3674,7 +3445,7 @@ namespace parallel
       if (this->cell_attached_data.n_attached_data_sets > 0)
         {
           this->execute_transfer(parallel_forest,
-                                 previous_global_first_quadrant.data());
+                                 previous_global_first_element.data());
         }
 
       this->update_periodic_face_map();
@@ -3724,20 +3495,21 @@ namespace parallel
             marked_vertices[cell->vertex_index(v)] = true;
 
       /**
-       * ensure that if one of the two vertices on a periodic face is marked
-       * as active (i.e., belonging to an owned level cell), also the other
-       * one is active
+       * ensure that if one of the two vertices on a periodic face is
+       * marked as active (i.e., belonging to an owned level cell), also
+       * the other one is active
        */
       // When a connectivity in the code below is detected, the assignment
-      // 'marked_vertices[v1] = marked_vertices[v2] = true' makes sure that
-      // the information about the periodicity propagates back to vertices on
-      // cells that are not owned locally. However, in the worst case we want
-      // to connect to a vertex that is 'dim' hops away from the locally owned
-      // cell. Depending on the order of the periodic face map, we might
-      // connect to that point by chance or miss it. However, after looping
-      // through all the periodic directions (which are at most as many as
-      // the number of space dimensions) we can be sure that all connections
-      // to vertices have been created.
+      // 'marked_vertices[v1] = marked_vertices[v2] = true' makes sure
+      // that the information about the periodicity propagates back to
+      // vertices on cells that are not owned locally. However, in the
+      // worst case we want to connect to a vertex that is 'dim' hops away
+      // from the locally owned cell. Depending on the order of the
+      // periodic face map, we might connect to that point by chance or
+      // miss it. However, after looping through all the periodic
+      // directions (which are at most as many as the number of space
+      // dimensions) we can be sure that all connections to vertices have
+      // been created.
       for (unsigned int repetition = 0; repetition < dim; ++repetition)
         for (const auto &it : this->get_periodic_face_map())
           {
@@ -3755,8 +3527,8 @@ namespace parallel
                      v < GeometryInfo<dim - 1>::vertices_per_cell;
                      ++v)
                   {
-                    // take possible non-standard orientation of faces into
-                    // account
+                    // take possible non-standard orientation of faces
+                    // into account
                     const unsigned int vface0 =
                       GeometryInfo<dim>::standard_to_real_face_vertex(
                         v, orientation, flip, rotation);
@@ -3798,7 +3570,7 @@ namespace parallel
     }
 
 
-
+    // TODO
     template <int dim, int spacedim>
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     void Triangulation<dim, spacedim>::add_periodicity(
@@ -3810,9 +3582,10 @@ namespace parallel
       Assert(this->n_levels() == 1,
              ExcMessage("The triangulation is refined!"));
 
-      // call the base class for storing the periodicity information; we must
-      // do this before going to p4est and rebuilding the triangulation to get
-      // the level subdomain ids correct in the multigrid case
+      // call the base class for storing the periodicity information; we
+      // must do this before going to p4est and rebuilding the
+      // triangulation to get the level subdomain ids correct in the
+      // multigrid case
       dealii::Triangulation<dim, spacedim>::add_periodicity(periodicity_vector);
 
       const auto reference_cell      = ReferenceCells::get_hypercube<dim>();
@@ -3830,11 +3603,11 @@ namespace parallel
           const unsigned int tree_right =
             coarse_cell_to_p4est_tree_permutation[second_cell->index()];
 
-          // p4est wants to know which corner the first corner on the face with
-          // the lower id is mapped to on the face with with the higher id. For
-          // d==2 there are only two possibilities: i.e., face_pair.orientation
-          // must be 0 or 1. For d==3 we have to use a lookup table. The result
-          // is given below.
+          // p4est wants to know which corner the first corner on the face
+          // with the lower id is mapped to on the face with with the
+          // higher id. For d==2 there are only two possibilities: i.e.,
+          // face_pair.orientation must be 0 or 1. For d==3 we have to use
+          // a lookup table. The result is given below.
 
           unsigned int p4est_orientation = 0;
           if (dim == 2)
@@ -3866,8 +3639,8 @@ namespace parallel
                   orientation = face_pair.orientation;
                 }
 
-              // get the cell index of the first index on the face with the
-              // lower id
+              // get the cell index of the first index on the face with
+              // the lower id
               unsigned int first_p4est_idx_on_cell =
                 p8est_face_corners[face_idx_list[lower_idx]][0];
               unsigned int first_dealii_idx_on_face =
@@ -3912,7 +3685,7 @@ namespace parallel
               p4est_orientation = second_p4est_idx_on_face;
             }
 
-          dealii::internal::p4est::functions<dim>::connectivity_join_faces(
+          dealii::internal::amr::functions<dim>::connectivity_join_faces(
             connectivity,
             tree_left,
             tree_right,
@@ -3922,16 +3695,16 @@ namespace parallel
         }
 
 
-      Assert(dealii::internal::p4est::functions<dim>::connectivity_is_valid(
+      Assert(dealii::internal::amr::functions<dim>::connectivity_is_valid(
                connectivity) == 1,
              ExcInternalError());
 
       // now create a forest out of the connectivity data structure
-      dealii::internal::p4est::functions<dim>::destroy(parallel_forest);
-      parallel_forest = dealii::internal::p4est::functions<dim>::new_forest(
+      dealii::internal::amr::forest_destroy<dim>(&parallel_forest);
+      parallel_forest = dealii::internal::amr::functions<dim>::new_forest(
         this->mpi_communicator,
         connectivity,
-        /* minimum initial number of quadrants per tree */ 0,
+        /* minimum initial number of elements per tree */ 0,
         /* minimum level of upfront refinement */ 0,
         /* use uniform upfront refinement */ 1,
         /* user_data_size = */ 0,
@@ -3944,8 +3717,8 @@ namespace parallel
         }
       catch (const typename Triangulation<dim>::DistortedCellList &)
         {
-          // the underlying triangulation should not be checking for distorted
-          // cells
+          // the underlying triangulation should not be checking for
+          // distorted cells
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
@@ -3988,9 +3761,9 @@ namespace parallel
     DEAL_II_CXX20_REQUIRES((concepts::is_valid_dim_spacedim<dim, spacedim>))
     std::size_t Triangulation<dim, spacedim>::memory_consumption_p4est() const
     {
-      return dealii::internal::p4est::functions<dim>::forest_memory_used(
+      return dealii::internal::amr::functions<dim>::forest_memory_used(
                parallel_forest) +
-             dealii::internal::p4est::functions<dim>::connectivity_memory_used(
+             dealii::internal::amr::functions<dim>::connectivity_memory_used(
                connectivity);
     }
 
@@ -4036,8 +3809,8 @@ namespace parallel
         const typename dealii::Triangulation<dim, spacedim>::DistortedCellList
           &)
         {
-          // the underlying triangulation should not be checking for distorted
-          // cells
+          // the underlying triangulation should not be checking for
+          // distorted cells
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
@@ -4046,7 +3819,8 @@ namespace parallel
               dynamic_cast<const dealii::parallel::distributed::
                              Triangulation<dim, spacedim> *>(&other_tria))
         {
-          // use settings from the provided parameter instead of copying them
+          // use settings from the provided parameter instead of copying
+          // them
           this->settings = settings;
           // copy parallel distributed specifics
           triangulation_has_content =
@@ -4057,28 +3831,30 @@ namespace parallel
             other_distributed->p4est_tree_to_coarse_cell_permutation;
 
           // create deep copy of connectivity graph
-          typename dealii::internal::p4est::types<dim>::connectivity
+          typename dealii::internal::amr::types<dim>::connectivity
             *temp_connectivity = const_cast<
-              typename dealii::internal::p4est::types<dim>::connectivity *>(
+              typename dealii::internal::amr::types<dim>::connectivity *>(
               other_distributed->connectivity);
           connectivity =
-            dealii::internal::p4est::copy_connectivity<dim>(temp_connectivity);
+            dealii::internal::amr::copy_connectivity<dim>(temp_connectivity);
 
           // create deep copy of parallel forest
-          typename dealii::internal::p4est::types<dim>::forest *temp_forest =
-            const_cast<typename dealii::internal::p4est::types<dim>::forest *>(
+          typename dealii::internal::amr::types<dim>::forest *temp_forest =
+            const_cast<typename dealii::internal::amr::types<dim>::forest *>(
               other_distributed->parallel_forest);
           parallel_forest =
-            dealii::internal::p4est::functions<dim>::copy_forest(temp_forest,
-                                                                 false);
+            dealii::internal::amr::functions<dim>::copy_forest(temp_forest,
+                                                               false);
+          // TODOP4
           parallel_forest->connectivity = connectivity;
-          parallel_forest->user_pointer = this;
+          dealii::internal::amr::forest_set_user_pointer<dim>(parallel_forest,
+                                                              this);
         }
       else
         {
           triangulation_has_content = true;
           setup_coarse_cell_to_p4est_tree_permutation();
-          copy_new_triangulation_to_p4est(std::integral_constant<int, dim>());
+          copy_new_triangulation_to_amr(std::integral_constant<int, dim>());
         }
 
       try
@@ -4087,8 +3863,8 @@ namespace parallel
         }
       catch (const typename Triangulation<dim>::DistortedCellList &)
         {
-          // the underlying triangulation should not be checking for distorted
-          // cells
+          // the underlying triangulation should not be checking for
+          // distorted cells
           DEAL_II_ASSERT_UNREACHABLE();
         }
 
@@ -4103,29 +3879,45 @@ namespace parallel
     void Triangulation<dim, spacedim>::update_cell_relations()
     {
       // reorganize memory for local_cell_relations
-      this->local_cell_relations.resize(parallel_forest->local_num_quadrants);
+      this->local_cell_relations.resize(
+        dealii::internal::amr::get_num_leafs<dim>(parallel_forest));
       this->local_cell_relations.shrink_to_fit();
+
+      // the recursion looks up many elements in the leaves of the trees
+      const dealii::internal::amr::TreeLookupScope<dim> lookup_scope(
+        parallel_forest);
 
       // recurse over p4est
       for (const auto &cell : this->cell_iterators_on_level(0))
         {
+          typename dealii::internal::amr::types<dim>::gloidx gtreeid =
+            coarse_cell_to_p4est_tree_permutation[cell->index()];
+          typename dealii::internal::amr::types<dim>::locidx ltreeid =
+            dealii::internal::amr::global_to_local_tree<dim>(parallel_forest,
+                                                             gtreeid);
           // skip coarse cells that are not ours
-          if (tree_exists_locally<dim, spacedim>(
-                parallel_forest,
-                coarse_cell_to_p4est_tree_permutation[cell->index()]) == false)
+          if (dealii::internal::amr::tree_exists_locally<dim>(parallel_forest,
+                                                              gtreeid) == false)
             continue;
 
-          // initialize auxiliary top level p4est quadrant
-          typename dealii::internal::p4est::types<dim>::quadrant
-            p4est_coarse_cell;
-          dealii::internal::p4est::init_coarse_quadrant<dim>(p4est_coarse_cell);
+          // initialize auxiliary top level p4est element
+          typename dealii::internal::amr::types<dim>::element p4est_coarse_cell;
 
-          // determine tree to start recursion on
-          typename dealii::internal::p4est::types<dim>::tree *tree =
-            init_tree(cell->index());
+          const auto eclass =
+            dealii::internal::amr::get_eclass<dim>(parallel_forest, ltreeid);
+
+          dealii::internal::amr::init_coarse_element<dim>(parallel_forest,
+                                                          eclass,
+                                                          &p4est_coarse_cell);
+
 
           update_cell_relations_recursively<dim, spacedim>(
-            this->local_cell_relations, *tree, cell, p4est_coarse_cell);
+            parallel_forest,
+            this->local_cell_relations,
+            ltreeid,
+            cell,
+            p4est_coarse_cell,
+            /*dealii_type*/ 0);
         }
     }
 
@@ -4139,11 +3931,12 @@ namespace parallel
       // check if local_cell_relations have been previously gathered
       // correctly
       Assert(this->local_cell_relations.size() ==
-               static_cast<unsigned int>(parallel_forest->local_num_quadrants),
+               static_cast<unsigned int>(
+                 dealii::internal::amr::get_num_leafs<dim>(parallel_forest)),
              ExcInternalError());
 
-      // Allocate the space for the weights. We reserve an integer for each
-      // locally owned quadrant on the already refined p4est object.
+      // Allocate the space for the weights. We reserve an integer for
+      // each locally owned element on the already refined p4est object.
       std::vector<unsigned int> weights;
       weights.reserve(this->local_cell_relations.size());
 
@@ -4152,7 +3945,8 @@ namespace parallel
       // cells. Then append weight.
       // Note that we need to follow the p4est ordering
       // instead of the deal.II ordering to get the weights
-      // in the same order p4est will encounter them during repartitioning.
+      // in the same order p4est will encounter them during
+      // repartitioning.
       for (const auto &[cell_it, cell_status] : this->local_cell_relations)
         {
           weights.push_back(this->signals.weight(cell_it, cell_status));
@@ -4312,7 +4106,6 @@ namespace parallel
             dealii::parallel::distributed::Triangulation<dim, spacedim> *>(
             &tria))
     {
-#ifdef DEAL_II_WITH_P4EST
       if (distributed_tria != nullptr)
         {
           // Save the current set of refinement flags, and adjust the
@@ -4356,7 +4149,6 @@ namespace parallel
                 }
             }
         }
-#endif
     }
 
 
@@ -4364,17 +4156,14 @@ namespace parallel
     template <int dim, int spacedim>
     TemporarilyMatchRefineFlags<dim, spacedim>::~TemporarilyMatchRefineFlags()
     {
-#ifdef DEAL_II_WITH_P4EST
       if (distributed_tria)
         {
           // Undo the refinement flags modification.
           distributed_tria->load_coarsen_flags(saved_coarsen_flags);
           distributed_tria->load_refine_flags(saved_refine_flags);
         }
-#else
       // pretend that this destructor does something to silence clang-tidy
       (void)distributed_tria;
-#endif
     }
   } // namespace distributed
 } // namespace parallel

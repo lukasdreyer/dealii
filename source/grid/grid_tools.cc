@@ -27,8 +27,8 @@
 #  include <deal.II/cgal/utilities.h>
 #endif
 
+#include <deal.II/distributed/amr.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
-#include <deal.II/distributed/p4est_wrappers.h>
 #include <deal.II/distributed/shared_tria.h>
 #include <deal.II/distributed/tria.h>
 
@@ -2165,28 +2165,41 @@ namespace GridTools
         // is stored on every process
         for (const auto &cell_id : cell_ids)
           {
-            // find descendent from coarse quadrant
-            typename dealii::internal::p4est::types<dim>::quadrant p4est_cell,
+            // find descendent from coarse element
+            typename dealii::internal::amr::types<dim>::element p4est_cell;
+            typename dealii::internal::amr::types<dim>::element
               p4est_children[GeometryInfo<dim>::max_children_per_cell];
 
-            dealii::internal::p4est::init_coarse_quadrant<dim>(p4est_cell);
+            const auto eclass = dealii::internal::amr::get_eclass<dim>(
+              triangulation.get_p4est(), cell_id.get_coarse_cell_id());
+
+
+            dealii::internal::amr::init_coarse_element<dim>(
+              triangulation.get_p4est(),
+              cell_id.get_coarse_cell_id(),
+              &p4est_cell);
+
+
             for (const auto &child_index : cell_id.get_child_indices())
               {
-                dealii::internal::p4est::init_quadrant_children<dim>(
-                  p4est_cell, p4est_children);
+                // TODO: insert child relations for non hypercube elements
+                dealii::internal::amr::element_children<dim>(
+                  triangulation.get_p4est(),
+                  eclass,
+                  &p4est_cell,
+                  p4est_children);
                 p4est_cell =
                   p4est_children[static_cast<unsigned int>(child_index)];
               }
 
             // find owning process, i.e., the subdomain id
-            const int owner =
-              dealii::internal::p4est::functions<dim>::comm_find_owner(
-                const_cast<typename dealii::internal::p4est::types<dim>::forest
-                             *>(triangulation.get_p4est()),
-                cell_id.get_coarse_cell_id(),
-                &p4est_cell,
-                Utilities::MPI::this_mpi_process(
-                  triangulation.get_mpi_communicator()));
+            const int owner = dealii::internal::amr::comm_find_owner<dim>(
+              const_cast<typename dealii::internal::amr::types<dim>::forest *>(
+                triangulation.get_p4est()),
+              cell_id.get_coarse_cell_id(),
+              &p4est_cell,
+              Utilities::MPI::this_mpi_process(
+                triangulation.get_mpi_communicator()));
 
             Assert(owner >= 0, ExcMessage("p4est should know the owner."));
 

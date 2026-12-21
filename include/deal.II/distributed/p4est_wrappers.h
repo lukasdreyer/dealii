@@ -17,6 +17,11 @@
 
 #include <deal.II/base/geometry_info.h>
 
+#include <deal.II/grid/reference_cell.h>
+
+#include <type_traits>
+#include <vector>
+
 #ifdef DEAL_II_WITH_P4EST
 
 #  include <deal.II/base/mpi_stub.h>
@@ -75,13 +80,16 @@ namespace internal
     struct types<1>
     {
       // id of a quadrant is an integeger
-      using quadrant = int;
+      using forest  = int;
+      using element = int;
+      using eclass  = int;
+      using locidx  = int;
 
       // maximum number of children
       static const int max_n_child_indices_bits = 27;
 
       // number of bits the data type of id has
-      static const int n_bits = std::numeric_limits<quadrant>::digits;
+      static const int n_bits = std::numeric_limits<element>::digits;
     };
 
     template <>
@@ -89,9 +97,9 @@ namespace internal
     {
       using connectivity              = p4est_connectivity_t;
       using forest                    = p4est_t;
-      using tree                      = p4est_tree_t;
-      using quadrant                  = p4est_quadrant_t;
-      using quadrant_coord            = p4est_qcoord_t;
+      using tree                      = p4est_tree_t *;
+      using element                   = p4est_quadrant_t;
+      using element_coord             = p4est_qcoord_t;
       using topidx                    = p4est_topidx_t;
       using locidx                    = p4est_locidx_t;
       using gloidx                    = p4est_gloidx_t;
@@ -99,6 +107,8 @@ namespace internal
       using ghost                     = p4est_ghost_t;
       using transfer_context          = p4est_transfer_context_t;
       using search_partition_callback = p4est_search_partition_t;
+      using weight                    = p4est_weight_t;
+      using eclass                    = std::uint8_t;
     };
 
     template <>
@@ -106,9 +116,9 @@ namespace internal
     {
       using connectivity              = p8est_connectivity_t;
       using forest                    = p8est_t;
-      using tree                      = p8est_tree_t;
-      using quadrant                  = p8est_quadrant_t;
-      using quadrant_coord            = p4est_qcoord_t;
+      using tree                      = p8est_tree_t *;
+      using element                   = p8est_quadrant_t;
+      using element_coord             = p4est_qcoord_t;
       using topidx                    = p4est_topidx_t;
       using locidx                    = p4est_locidx_t;
       using gloidx                    = p4est_gloidx_t;
@@ -116,6 +126,8 @@ namespace internal
       using ghost                     = p8est_ghost_t;
       using transfer_context          = p8est_transfer_context_t;
       using search_partition_callback = p8est_search_partition_t;
+      using weight                    = p8est_weight_t;
+      using eclass                    = std::uint8_t;
     };
 
 
@@ -123,9 +135,9 @@ namespace internal
     /**
      * A structure whose explicit specializations represent the
      * relevant p4est_* and p8est_* functions. Using this structure, for
-     * example by saying functions<dim>::quadrant_compare(...), we can write
+     * example by saying functions<dim>::element_compare(...), we can write
      * code in a dimension independent way, either calling
-     * p4est_quadrant_compare or p8est_quadrant_compare, depending on template
+     * p4est_element_compare or p8est_element_compare, depending on template
      * argument.
      *
      * In most cases, the members of this class are simply pointers to
@@ -139,37 +151,11 @@ namespace internal
     template <>
     struct functions<2>
     {
-      static int (&quadrant_compare)(const void *v1, const void *v2);
+      static int (&element_compare)(const void *v1, const void *v2);
 
-      static void (&quadrant_childrenv)(const types<2>::quadrant *q,
-                                        types<2>::quadrant        c[]);
-
-      static int (&quadrant_overlaps_tree)(types<2>::tree           *tree,
-                                           const types<2>::quadrant *q);
-
-      static void (&quadrant_set_morton)(types<2>::quadrant *quadrant,
-                                         int                 level,
-                                         std::uint64_t       id);
-
-      static void
-      quadrant_init(types<2>::quadrant &q);
-
-      static int (&quadrant_is_equal)(const types<2>::quadrant *q1,
-                                      const types<2>::quadrant *q2);
-
-      static int (&quadrant_is_sibling)(const types<2>::quadrant *q1,
-                                        const types<2>::quadrant *q2);
-
-      static int (&quadrant_is_ancestor)(const types<2>::quadrant *q1,
-                                         const types<2>::quadrant *q2);
-
-      static int (&quadrant_ancestor_id)(const types<2>::quadrant *q,
-                                         int                       level);
-
-      static int (&comm_find_owner)(types<2>::forest         *p4est,
-                                    const types<2>::locidx    which_tree,
-                                    const types<2>::quadrant *q,
-                                    const int                 guess);
+      static void (&element_set_morton)(types<2>::element *quadrant,
+                                        int                level,
+                                        std::uint64_t      id);
 
       static types<2>::connectivity *(&connectivity_new)(
         types<2>::topidx num_vertices,
@@ -214,7 +200,7 @@ namespace internal
       static types<2>::forest *(&copy_forest)(types<2>::forest *input,
                                               int               copy_data);
 
-      static void (&destroy)(types<2>::forest *p4est);
+
 
       static void (&refine)(types<2>::forest *p4est,
                             int               refine_recursive,
@@ -225,14 +211,6 @@ namespace internal
                              int               coarsen_recursive,
                              p4est_coarsen_t   coarsen_fn,
                              p4est_init_t      init_fn);
-
-      static void (&balance)(types<2>::forest      *p4est,
-                             types<2>::balance_type btype,
-                             p4est_init_t           init_fn);
-
-      static types<2>::gloidx (&partition)(types<2>::forest *p4est,
-                                           int partition_for_coarsening,
-                                           p4est_weight_t weight_fn);
 
       static void (&save)(const char       *filename,
                           types<2>::forest *p4est,
@@ -257,14 +235,7 @@ namespace internal
 
       static unsigned int (&checksum)(types<2>::forest *p4est);
 
-      static void (&vtk_write_file)(types<2>::forest *p4est,
-                                    p4est_geometry_t *,
-                                    const char *baseName);
 
-      static types<2>::ghost *(&ghost_new)(types<2>::forest      *p4est,
-                                           types<2>::balance_type btype);
-
-      static void (&ghost_destroy)(types<2>::ghost *ghost);
 
       static void (&reset_data)(types<2>::forest *p4est,
                                 std::size_t       data_size,
@@ -276,13 +247,12 @@ namespace internal
       static std::size_t (&connectivity_memory_used)(
         types<2>::connectivity *p4est);
 
-      template <int spacedim>
-      static void
-      iterate(dealii::internal::p4est::types<2>::forest *parallel_forest,
-              dealii::internal::p4est::types<2>::ghost  *parallel_ghost,
-              void                                      *user_data);
 
-      static constexpr unsigned int max_level = P4EST_MAXLEVEL;
+      static unsigned int
+      get_max_level([[maybe_unused]] const types<2>::forest *parallel_forest)
+      {
+        return P4EST_MAXLEVEL;
+      };
 
       static void (&transfer_fixed)(const types<2>::gloidx *dest_gfq,
                                     const types<2>::gloidx *src_gfq,
@@ -327,52 +297,28 @@ namespace internal
       static void (&search_partition)(
         types<2>::forest                   *forest,
         int                                 call_post,
-        types<2>::search_partition_callback quadrant_fn,
+        types<2>::search_partition_callback element_fn,
         types<2>::search_partition_callback point_fn,
         sc_array_t                         *points);
 
-      static void (&quadrant_coord_to_vertex)(
-        types<2>::connectivity  *connectivity,
-        types<2>::topidx         treeid,
-        types<2>::quadrant_coord x,
-        types<2>::quadrant_coord y,
-        double                   vxyz[3]);
+      static void (&element_coord_to_vertex)(
+        types<2>::connectivity *connectivity,
+        types<2>::topidx        treeid,
+        types<2>::element_coord x,
+        types<2>::element_coord y,
+        double                  vxyz[3]);
     };
 
 
     template <>
     struct functions<3>
     {
-      static int (&quadrant_compare)(const void *v1, const void *v2);
+      static int (&element_compare)(const void *v1, const void *v2);
 
-      static void (&quadrant_childrenv)(const types<3>::quadrant *q,
-                                        types<3>::quadrant        c[]);
+      static void (&element_set_morton)(types<3>::element *element,
+                                        int                level,
+                                        std::uint64_t      id);
 
-      static int (&quadrant_overlaps_tree)(types<3>::tree           *tree,
-                                           const types<3>::quadrant *q);
-
-      static void (&quadrant_set_morton)(types<3>::quadrant *quadrant,
-                                         int                 level,
-                                         std::uint64_t       id);
-
-      static void
-      quadrant_init(types<3>::quadrant &q);
-
-      static int (&quadrant_is_equal)(const types<3>::quadrant *q1,
-                                      const types<3>::quadrant *q2);
-
-      static int (&quadrant_is_sibling)(const types<3>::quadrant *q1,
-                                        const types<3>::quadrant *q2);
-
-      static int (&quadrant_is_ancestor)(const types<3>::quadrant *q1,
-                                         const types<3>::quadrant *q2);
-      static int (&quadrant_ancestor_id)(const types<3>::quadrant *q,
-                                         int                       level);
-
-      static int (&comm_find_owner)(types<3>::forest         *p4est,
-                                    const types<3>::locidx    which_tree,
-                                    const types<3>::quadrant *q,
-                                    const int                 guess);
 
       static types<3>::connectivity *(&connectivity_new)(
         types<3>::topidx num_vertices,
@@ -422,8 +368,6 @@ namespace internal
       static types<3>::forest *(&copy_forest)(types<3>::forest *input,
                                               int               copy_data);
 
-      static void (&destroy)(types<3>::forest *p8est);
-
       static void (&refine)(types<3>::forest *p8est,
                             int               refine_recursive,
                             p8est_refine_t    refine_fn,
@@ -433,14 +377,6 @@ namespace internal
                              int               coarsen_recursive,
                              p8est_coarsen_t   coarsen_fn,
                              p8est_init_t      init_fn);
-
-      static void (&balance)(types<3>::forest      *p8est,
-                             types<3>::balance_type btype,
-                             p8est_init_t           init_fn);
-
-      static types<3>::gloidx (&partition)(types<3>::forest *p8est,
-                                           int partition_for_coarsening,
-                                           p8est_weight_t weight_fn);
 
       static void (&save)(const char       *filename,
                           types<3>::forest *p4est,
@@ -465,14 +401,6 @@ namespace internal
 
       static unsigned int (&checksum)(types<3>::forest *p8est);
 
-      static void (&vtk_write_file)(types<3>::forest *p8est,
-                                    p8est_geometry_t *,
-                                    const char *baseName);
-      static types<3>::ghost *(&ghost_new)(types<3>::forest      *p4est,
-                                           types<3>::balance_type btype);
-
-      static void (&ghost_destroy)(types<3>::ghost *ghost);
-
       static void (&reset_data)(types<3>::forest *p4est,
                                 std::size_t       data_size,
                                 p8est_init_t      init_fn,
@@ -483,7 +411,12 @@ namespace internal
       static std::size_t (&connectivity_memory_used)(
         types<3>::connectivity *p4est);
 
-      static constexpr unsigned int max_level = P8EST_MAXLEVEL;
+      static unsigned int
+      get_max_level([[maybe_unused]] const types<3>::forest *parallel_forest)
+      {
+        return P8EST_MAXLEVEL;
+      };
+
 
       static void (&transfer_fixed)(const types<3>::gloidx *dest_gfq,
                                     const types<3>::gloidx *src_gfq,
@@ -528,20 +461,18 @@ namespace internal
       static void (&search_partition)(
         types<3>::forest                   *forest,
         int                                 call_post,
-        types<3>::search_partition_callback quadrant_fn,
+        types<3>::search_partition_callback element_fn,
         types<3>::search_partition_callback point_fn,
         sc_array_t                         *points);
 
-      static void (&quadrant_coord_to_vertex)(
-        types<3>::connectivity  *connectivity,
-        types<3>::topidx         treeid,
-        types<3>::quadrant_coord x,
-        types<3>::quadrant_coord y,
-        types<3>::quadrant_coord z,
-        double                   vxyz[3]);
+      static void (&element_coord_to_vertex)(
+        types<3>::connectivity *connectivity,
+        types<3>::topidx        treeid,
+        types<3>::element_coord x,
+        types<3>::element_coord y,
+        types<3>::element_coord z,
+        double                  vxyz[3]);
     };
-
-
 
     /**
      * This struct templatizes the p4est iterate structs and function
@@ -577,49 +508,33 @@ namespace internal
       using face_iter   = p8est_iter_face_t;
     };
 
+    template <int dim>
+    typename types<dim>::element
+    get_ghost_elem_and_owner(
+      const typename types<dim>::forest *parallel_forest,
+      const typename types<dim>::topidx  global_tree_idx,
+      const typename types<dim>::locidx  ghost_in_tree_idx,
+      const typename types<dim>::eclass  ghost_eclass,
+      dealii::types::subdomain_id       &subdomain);
 
+    template <int dim>
+    typename types<dim>::eclass
+    get_ghost_eclass(const typename types<dim>::forest *parallel_forest,
+                     const typename types<dim>::locidx  local_ghost_tree_idx);
 
     /**
-     * Initialize the GeometryInfo<dim>::max_children_per_cell children of the
-     * cell p4est_cell.
+     * Initialize element to represent a coarse cell.
      */
     template <int dim>
     void
-    init_quadrant_children(
-      const typename types<dim>::quadrant &p4est_cell,
-      typename types<dim>::quadrant (
-        &p4est_children)[dealii::GeometryInfo<dim>::max_children_per_cell]);
+    init_coarse_element(const typename types<dim>::forest *forest,
+                        typename types<dim>::eclass        eclass,
+                        typename types<dim>::element      *element);
 
 
-
-    /**
-     * Initialize quadrant to represent a coarse cell.
-     */
     template <int dim>
-    void
-    init_coarse_quadrant(typename types<dim>::quadrant &quad);
-
-
-
-    /**
-     * Return whether q1 and q2 are equal
-     */
-    template <int dim>
-    bool
-    quadrant_is_equal(const typename types<dim>::quadrant &q1,
-                      const typename types<dim>::quadrant &q2);
-
-
-
-    /**
-     * Return whether q1 is an ancestor of q2
-     */
-    template <int dim>
-    bool
-    quadrant_is_ancestor(const typename types<dim>::quadrant &q1,
-                         const typename types<dim>::quadrant &q2);
-
-
+    typename types<dim>::gloidx
+    tree_get_offset(const typename types<dim>::tree tree);
 
     /**
      * Return whether the children of a coarse cell are stored locally
@@ -629,6 +544,164 @@ namespace internal
     tree_exists_locally(const typename types<dim>::forest *parallel_forest,
                         const typename types<dim>::topidx  coarse_grid_cell);
 
+    /**
+     * Return the local index of a coarse cell in the forest, which for p4est
+     * (which stores all trees on every process) is its global index, as for
+     * t8code's function of the same name.
+     */
+    template <int dim>
+    inline typename types<dim>::locidx
+    global_to_local_tree(const typename types<dim>::forest *,
+                         const typename types<dim>::topidx coarse_grid_cell)
+    {
+      return coarse_grid_cell;
+    }
+
+    template <int dim>
+    typename types<dim>::locidx
+    leaf_index_in_tree(const typename types<dim>::forest  *forest,
+                       const typename types<dim>::locidx   ltreeid,
+                       const typename types<dim>::element *leaf);
+
+    template <int dim>
+    typename types<dim>::tree
+    forest_get_tree(const typename types<dim>::forest *forest,
+                    const typename types<dim>::locidx  ltreeid);
+
+    template <int dim>
+    typename types<dim>::locidx
+    get_num_leafs(const typename types<dim>::forest *forest);
+
+    template <int dim>
+    typename types<dim>::eclass
+    get_eclass(const typename types<dim>::forest *forest,
+               typename types<dim>::locidx        idx);
+
+    template <int dim>
+    typename types<dim>::eclass
+    get_eclass_from_tree(const typename types<dim>::tree tree);
+
+
+
+    template <int dim>
+    void
+    forest_set_user_pointer(typename types<dim>::forest *forest,
+                            void                        *user_pointer);
+
+
+    template <int dim>
+    void *
+    forest_get_user_pointer(const typename types<dim>::forest *forest);
+
+    template <int dim, int spacedim>
+    typename types<dim>::forest *
+    adapt(typename types<dim>::forest  *parallel_forest,
+          Triangulation<dim, spacedim> *triangulation);
+
+    template <int dim>
+    typename types<dim>::forest *
+    balance_full(typename types<dim>::forest *forest,
+                 const bool                   balance_vertices,
+                 const bool                   with_ghost_layer);
+
+    template <int dim>
+    bool
+    element_is_equal(const typename types<dim>::forest  *forest,
+                     typename types<dim>::eclass         eclass,
+                     const typename types<dim>::element *element_1,
+                     const typename types<dim>::element *element_2);
+
+    /**
+     * Write the children of @p element into @p children and return their
+     * number (which differs between the cells of t8code's pyramid scheme).
+     */
+    template <int dim>
+    unsigned int
+    element_children(const typename types<dim>::forest  *forest,
+                     typename types<dim>::eclass         eclass,
+                     const typename types<dim>::element *element,
+                     typename types<dim>::element       *children);
+
+
+    template <int dim>
+    int
+    element_level(const typename types<dim>::forest  *forest,
+                  typename types<dim>::eclass         eclass,
+                  const typename types<dim>::element *element);
+
+
+    template <int dim>
+    bool
+    cell_exists_in_tree(const typename types<dim>::forest  *forest,
+                        const typename types<dim>::tree     tree,
+                        const typename types<dim>::element *element);
+
+    /**
+     * The t8code backend caches the linear ids of the leaves in this scope
+     * (see its TreeLookupScope); p4est compares quadrants cheaply, so this
+     * does nothing.
+     */
+    template <int dim>
+    class TreeLookupScope
+    {
+    public:
+      explicit TreeLookupScope(const typename types<dim>::forest *)
+      {}
+    };
+
+
+    template <int dim>
+    bool
+    element_overlaps_tree(const typename types<dim>::forest  *forest,
+                          const typename types<dim>::tree     tree,
+                          const typename types<dim>::element *element);
+
+
+    template <int dim>
+    typename types<dim>::ghost *
+    ghost_new(typename types<dim>::forest *forest);
+
+    template <int dim>
+    void
+    ghost_destroy(typename types<dim>::ghost **ghost);
+
+
+    template <int dim>
+    int
+    element_ancestor_id(const typename types<dim>::forest  *forest,
+                        typename types<dim>::eclass         eclass,
+                        const typename types<dim>::element *element,
+                        int                                 level);
+
+    template <int dim>
+    dealii::types::subdomain_id
+    comm_find_owner(const typename types<dim>::forest  *forest,
+                    const typename types<dim>::locidx   which_tree,
+                    const typename types<dim>::element *q,
+                    const int                           guess);
+
+
+    template <int dim>
+    void
+    forest_destroy(typename types<dim>::forest **forest);
+
+    template <int dim>
+    typename types<dim>::forest *
+    balance_full(typename types<dim>::forest *forest,
+                 const bool                   balance_vertices,
+                 const bool                   with_ghost_layer);
+
+
+
+    template <int dim>
+    typename types<dim>::forest *
+    partition(typename types<dim>::forest *forest,
+              typename types<dim>::weight  weight_fn);
+
+
+    template <int dim>
+    void
+    vtk_write_file(typename types<dim>::forest *forest, const char *baseName);
 
     /**
      * Deep copy a p4est connectivity object.
@@ -646,6 +719,20 @@ namespace internal
     typename types<3>::connectivity *
     copy_connectivity<3>(const typename types<3>::connectivity *connectivity);
 #  endif
+
+    /**
+     * Return the deal.II child index and the type of the child @p child (in
+     * the order of p4est) of a cell of the given @p dealii_type. For p4est,
+     * the orders agree and all cells have type 0.
+     */
+    template <int dim>
+    inline std::pair<unsigned int, unsigned int>
+    amr_to_dealii_child_index_and_type(const ReferenceCell<dim> &,
+                                       const unsigned int dealii_type,
+                                       const unsigned int child)
+    {
+      return std::pair<unsigned int, unsigned int>{child, dealii_type};
+    }
   } // namespace p4est
 } // namespace internal
 

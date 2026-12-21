@@ -19,7 +19,7 @@
 #include <deal.II/base/mpi_consensus_algorithms.h>
 #include <deal.II/base/types.h>
 
-#include <deal.II/distributed/p4est_wrappers.h>
+#include <deal.II/distributed/amr.h>
 #include <deal.II/distributed/tria.h>
 
 #include <deal.II/dofs/dof_handler.h>
@@ -50,6 +50,7 @@ namespace FETools
 {
   namespace internal
   {
+    // TODO: deal_with_amr or deal_with_t8code
 #ifndef DEAL_II_WITH_P4EST
     // Dummy implementation in case p4est is not available.
     template <int dim, int spacedim, class OutVector>
@@ -101,11 +102,11 @@ namespace FETools
        */
       struct WorkPackage
       {
-        const typename dealii::internal::p4est::types<dim>::forest forest;
-        const typename dealii::internal::p4est::types<dim>::tree   tree;
-        const typename dealii::internal::p4est::types<dim>::locidx tree_index;
-        const typename DoFHandler<dim, spacedim>::cell_iterator    dealii_cell;
-        const typename dealii::internal::p4est::types<dim>::quadrant p4est_cell;
+        const typename dealii::internal::amr::types<dim>::forest *forest;
+        const typename dealii::internal::amr::types<dim>::tree    tree;
+        const typename dealii::internal::amr::types<dim>::locidx  tree_index;
+        const typename DoFHandler<dim, spacedim>::cell_iterator   dealii_cell;
+        const typename dealii::internal::amr::types<dim>::element p4est_cell;
       };
 
 
@@ -147,8 +148,8 @@ namespace FETools
          * The tree within the forest (i.e., the coarse cell) and which of its
          * descendents we are currently working on.
          */
-        unsigned int                                           tree_index;
-        typename dealii::internal::p4est::types<dim>::quadrant quadrant;
+        unsigned int                                        tree_index;
+        typename dealii::internal::amr::types<dim>::element element;
 
         types::subdomain_id receiver;
       };
@@ -213,14 +214,13 @@ namespace FETools
       template <class InVector>
       void
       interpolate_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                       &p4est_cell,
-        const InVector &u1,
-        OutVector      &u2);
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u1,
+        OutVector                                                 &u2);
 
       // get dof values for this
       // cell by interpolation
@@ -230,13 +230,12 @@ namespace FETools
       template <class InVector>
       void
       get_interpolated_dof_values(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        const InVector        &u,
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u,
         Vector<value_type>    &interpolated_values,
         std::vector<CellData> &new_needs);
 
@@ -244,9 +243,10 @@ namespace FETools
       // cell by interpolation
       void
       set_dof_values_by_interpolation(
-        const typename DoFHandler<dim, spacedim>::cell_iterator &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                                 &p4est_cell,
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
         const Vector<value_type> &interpolated_values,
         OutVector                &u);
 
@@ -263,13 +263,12 @@ namespace FETools
       // process has to work on
       void
       traverse_tree_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        std::vector<CellData> &new_needs);
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        std::vector<CellData>                                     &new_needs);
 
       // traverse recursively
       // over a patch and look
@@ -277,13 +276,12 @@ namespace FETools
       // other processes for interpolation
       void
       traverse_patch_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        std::vector<CellData> &new_needs);
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        std::vector<CellData>                                     &new_needs);
 
       // compute dof values of all
       // cells collected in cells_to_compute
@@ -307,13 +305,12 @@ namespace FETools
       template <class InVector>
       void
       compute_cells_in_tree_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        const InVector        &u,
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u,
         std::vector<CellData> &cells_to_compute,
         std::vector<CellData> &computed_cells,
         std::vector<CellData> &new_needs);
@@ -330,12 +327,11 @@ namespace FETools
       // uses cell_data_insert
       static void
       add_new_need(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        std::vector<CellData> &new_needs);
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        std::vector<CellData>                                     &new_needs);
 
       // binary search in cells_list
       // assume that cells_list
@@ -457,8 +453,9 @@ namespace FETools
     ExtrapolateImplementation<dim, spacedim, OutVector>::CellData::operator<(
       const CellData &rhs) const
     {
-      if (dealii::internal::p4est::functions<dim>::quadrant_compare(
-            &quadrant, &rhs.quadrant) < 0)
+      if (dealii::internal::amr::functions<dim>::element_compare(&element,
+                                                                 &rhs.element) <
+          0)
         return true;
 
       return false;
@@ -476,11 +473,12 @@ namespace FETools
       // Serialize those data types for which there are overloads:
       ar & dof_values & tree_index;
 
-      // Then also serialize the 'quadrant' variable for which there
+      // Then also serialize the 'element' variable for which there
       // isn't an overload. Do so by simply copying the individual
       // bytes
-      ar &boost::serialization::make_array(reinterpret_cast<char *>(&quadrant),
-                                           sizeof(quadrant));
+      // TODO: make work or exclude for t8code
+      ar &boost::serialization::make_array(reinterpret_cast<char *>(&element),
+                                           sizeof(element));
     }
 
 
@@ -490,31 +488,27 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       interpolate_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                       &p4est_cell,
-        const InVector &u1,
-        OutVector      &u2)
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u1,
+        OutVector                                                 &u2)
     {
       // check if this cell exists in the local p4est
-      int idx = sc_array_bsearch(
-        const_cast<sc_array_t *>(&tree.quadrants),
-        &p4est_cell,
-        dealii::internal::p4est::functions<dim>::quadrant_compare);
+      const bool cell_exists =
+        dealii::internal::amr::cell_exists_in_tree<dim>(forest,
+                                                        tree,
+                                                        &p4est_cell);
 
       // if neither this cell nor one of it's children belongs to us, don't do
       // anything
-      if (idx == -1 &&
-          (dealii::internal::p4est::functions<dim>::quadrant_overlaps_tree(
-             const_cast<typename dealii::internal::p4est::types<dim>::tree *>(
-               &tree),
-             &p4est_cell) == false))
+      if (!cell_exists && (dealii::internal::amr::element_overlaps_tree<dim>(
+                             forest, tree, &p4est_cell) == false))
         return;
 
-      bool p4est_has_children = (idx == -1);
+      bool p4est_has_children = (!cell_exists);
 
       bool locally_owned_children = false;
       if (p4est_has_children)
@@ -556,7 +550,9 @@ namespace FETools
           // needs should come up
           Assert(new_needs.empty(), ExcInternalError());
 
-          set_dof_values_by_interpolation(dealii_cell,
+          set_dof_values_by_interpolation(forest,
+                                          tree_index,
+                                          dealii_cell,
                                           p4est_cell,
                                           interpolated_values,
                                           u2);
@@ -570,13 +566,12 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       get_interpolated_dof_values(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        const InVector        &u,
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u,
         Vector<value_type>    &interpolated_values,
         std::vector<CellData> &new_needs)
     {
@@ -615,22 +610,21 @@ namespace FETools
           for (unsigned int i = 0; i < dofs_per_cell; ++i)
             restriction_is_additive[i] = fe.restriction_is_additive(i);
 
-          typename dealii::internal::p4est::types<dim>::quadrant
+          typename dealii::internal::amr::types<dim>::element
             p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-          dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                               p4est_child);
+          dealii::internal::amr::element_children<dim>(
+            forest,
+            dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+            &p4est_cell,
+            p4est_child);
 
           bool found_child = true;
           for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
                ++c)
             {
-              if (dealii::internal::p4est::functions<dim>::
-                    quadrant_overlaps_tree(
-                      const_cast<
-                        typename dealii::internal::p4est::types<dim>::tree *>(
-                        &tree),
-                      &p4est_child[c]) == false)
+              if (dealii::internal::amr::element_overlaps_tree<dim>(
+                    forest, tree, p4est_child + c) == false)
                 {
                   // this is a cell this process needs
                   // data from another process
@@ -639,7 +633,7 @@ namespace FETools
                   // available from other
                   // computed patches
                   CellData cell_data;
-                  cell_data.quadrant = p4est_child[c];
+                  cell_data.element = p4est_child[c];
                   int pos = cell_data_search(cell_data, available_cells);
 
                   if (pos == -1)
@@ -720,11 +714,12 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       set_dof_values_by_interpolation(
-        const typename DoFHandler<dim, spacedim>::cell_iterator &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                                 &p4est_cell,
-        const Vector<value_type> &local_values,
-        OutVector                &u)
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const Vector<value_type>                                  &local_values,
+        OutVector                                                 &u)
     {
       const FiniteElement<dim, spacedim> &fe =
         dealii_cell->get_dof_handler().get_fe();
@@ -766,12 +761,16 @@ namespace FETools
 
           Vector<value_type> tmp(dofs_per_cell);
 
-          typename dealii::internal::p4est::types<dim>::quadrant
+          typename dealii::internal::amr::types<dim>::element
             p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-          dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                               p4est_child);
 
+
+          dealii::internal::amr::element_children<dim>(
+            forest,
+            dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+            &p4est_cell,
+            p4est_child);
           for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
                ++c)
             {
@@ -779,7 +778,9 @@ namespace FETools
                 fe.get_prolongation_matrix(c, dealii_cell->refinement_case())
                   .vmult(tmp, local_values);
 
-              set_dof_values_by_interpolation(dealii_cell->child(c),
+              set_dof_values_by_interpolation(forest,
+                                              tree_index,
+                                              dealii_cell->child(c),
                                               p4est_child[c],
                                               tmp,
                                               u);
@@ -803,20 +804,25 @@ namespace FETools
 
       for (const auto &cell : dof2.cell_iterators_on_level(0))
         {
-          if (dealii::internal::p4est::tree_exists_locally<dim>(
+          if (dealii::internal::amr::tree_exists_locally<dim>(
                 tr->parallel_forest,
                 tr->coarse_cell_to_p4est_tree_permutation[cell->index()]) ==
               false)
             continue;
 
-          typename dealii::internal::p4est::types<dim>::quadrant
-                             p4est_coarse_cell;
+          typename dealii::internal::amr::types<dim>::element p4est_coarse_cell;
+
           const unsigned int tree_index =
             tr->coarse_cell_to_p4est_tree_permutation[cell->index()];
-          typename dealii::internal::p4est::types<dim>::tree *tree =
-            tr->init_tree(cell->index());
 
-          dealii::internal::p4est::init_coarse_quadrant<dim>(p4est_coarse_cell);
+          typename dealii::internal::amr::types<dim>::tree tree =
+            dealii::internal::amr::forest_get_tree<dim>(tr->parallel_forest,
+                                                        tree_index);
+
+
+          dealii::internal::amr::init_coarse_element<dim>(tr->parallel_forest,
+                                                          tree_index,
+                                                          &p4est_coarse_cell);
 
           // make sure that each cell on the
           // coarsest level is at least once
@@ -824,16 +830,13 @@ namespace FETools
           // can't be treated and would
           // generate a bogus result
           {
-            int idx = sc_array_bsearch(
-              const_cast<sc_array_t *>(&tree->quadrants),
-              &p4est_coarse_cell,
-              dealii::internal::p4est::functions<dim>::quadrant_compare);
-
-            AssertThrow(idx == -1, ExcGridNotRefinedAtLeastOnce());
+            AssertThrow(!dealii::internal::amr::cell_exists_in_tree<dim>(
+                          tr->parallel_forest, tree, &p4est_coarse_cell),
+                        ExcGridNotRefinedAtLeastOnce());
           }
 
-          traverse_tree_recursively(*tr->parallel_forest,
-                                    *tree,
+          traverse_tree_recursively(tr->parallel_forest,
+                                    tree,
                                     tree_index,
                                     cell,
                                     p4est_coarse_cell,
@@ -847,30 +850,26 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       traverse_tree_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        std::vector<CellData> &new_needs)
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        std::vector<CellData>                                     &new_needs)
     {
       // check if this cell exists in the local p4est
-      int idx = sc_array_bsearch(
-        const_cast<sc_array_t *>(&tree.quadrants),
-        &p4est_cell,
-        dealii::internal::p4est::functions<dim>::quadrant_compare);
+      const bool cell_exists =
+        dealii::internal::amr::cell_exists_in_tree<dim>(forest,
+                                                        tree,
+                                                        &p4est_cell);
 
       // if neither this cell nor one of it's children belongs to us, don't do
       // anything
-      if (idx == -1 &&
-          (dealii::internal::p4est::functions<dim>::quadrant_overlaps_tree(
-             const_cast<typename dealii::internal::p4est::types<dim>::tree *>(
-               &tree),
-             &p4est_cell) == false))
+      if (!cell_exists && (dealii::internal::amr::element_overlaps_tree<dim>(
+                             forest, tree, &p4est_cell) == false))
         return;
 
-      bool p4est_has_children = (idx == -1);
+      bool p4est_has_children = (!cell_exists);
 
       // this cell is part of a patch
       // this process has to interpolate on
@@ -903,12 +902,16 @@ namespace FETools
       // traverse recursively over this tree
       if (p4est_has_children)
         {
-          typename dealii::internal::p4est::types<dim>::quadrant
+          typename dealii::internal::amr::types<dim>::element
             p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-          dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                               p4est_child);
 
+
+          dealii::internal::amr::element_children<dim>(
+            forest,
+            dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+            &p4est_cell,
+            p4est_child);
           for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
                ++c)
             {
@@ -928,36 +931,35 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       traverse_patch_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        std::vector<CellData> &new_needs)
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        std::vector<CellData>                                     &new_needs)
     {
       if (dealii_cell->has_children())
         {
           Assert(dealii_cell->has_children(), ExcInternalError());
 
-          typename dealii::internal::p4est::types<dim>::quadrant
+          typename dealii::internal::amr::types<dim>::element
             p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-          dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                               p4est_child);
 
+
+          dealii::internal::amr::element_children<dim>(
+            forest,
+            dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+            &p4est_cell,
+            p4est_child);
           for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
                ++c)
             {
               // check if this child
               // is locally available
               // in the p4est
-              if (dealii::internal::p4est::functions<dim>::
-                    quadrant_overlaps_tree(
-                      const_cast<
-                        typename dealii::internal::p4est::types<dim>::tree *>(
-                        &tree),
-                      &p4est_child[c]) == false)
+              if (dealii::internal::amr::element_overlaps_tree<dim>(
+                    forest, tree, p4est_child + c) == false)
                 {
                   // this is a cell for which this process
                   // needs data from another process
@@ -1016,19 +1018,23 @@ namespace FETools
             tr->coarse_cell_to_p4est_tree_permutation[cell->index()];
 
           if ((trees.find(tree_index) == trees.end()) ||
-              (dealii::internal::p4est::tree_exists_locally<dim>(
+              (dealii::internal::amr::tree_exists_locally<dim>(
                  tr->parallel_forest, tree_index) == false))
             continue;
 
-          typename dealii::internal::p4est::types<dim>::quadrant
-                                                              p4est_coarse_cell;
-          typename dealii::internal::p4est::types<dim>::tree *tree =
-            tr->init_tree(cell->index());
+          typename dealii::internal::amr::types<dim>::element p4est_coarse_cell;
 
-          dealii::internal::p4est::init_coarse_quadrant<dim>(p4est_coarse_cell);
+          typename dealii::internal::amr::types<dim>::tree tree =
+            dealii::internal::amr::forest_get_tree<dim>(tr->parallel_forest,
+                                                        tree_index);
 
-          compute_cells_in_tree_recursively(*tr->parallel_forest,
-                                            *tree,
+
+          dealii::internal::amr::init_coarse_element<dim>(tr->parallel_forest,
+                                                          tree_index,
+                                                          &p4est_coarse_cell);
+
+          compute_cells_in_tree_recursively(tr->parallel_forest,
+                                            tree,
                                             tree_index,
                                             cell,
                                             p4est_coarse_cell,
@@ -1046,13 +1052,12 @@ namespace FETools
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::
       compute_cells_in_tree_recursively(
-        const typename dealii::internal::p4est::types<dim>::forest &forest,
-        const typename dealii::internal::p4est::types<dim>::tree   &tree,
-        const typename dealii::internal::p4est::types<dim>::locidx &tree_index,
-        const typename DoFHandler<dim, spacedim>::cell_iterator    &dealii_cell,
-        const typename dealii::internal::p4est::types<dim>::quadrant
-                              &p4est_cell,
-        const InVector        &u,
+        const typename dealii::internal::amr::types<dim>::forest  *forest,
+        const typename dealii::internal::amr::types<dim>::tree     tree,
+        const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+        const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+        const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+        const InVector                                            &u,
         std::vector<CellData> &cells_to_compute,
         std::vector<CellData> &computed_cells,
         std::vector<CellData> &new_needs)
@@ -1061,26 +1066,22 @@ namespace FETools
         return;
 
       // check if this cell exists in the local p4est
-      int idx = sc_array_bsearch(
-        const_cast<sc_array_t *>(&tree.quadrants),
-        &p4est_cell,
-        dealii::internal::p4est::functions<dim>::quadrant_compare);
-
+      const bool cell_exists =
+        dealii::internal::amr::cell_exists_in_tree<dim>(forest,
+                                                        tree,
+                                                        &p4est_cell);
       // if neither this cell nor one of it's children belongs to us, don't do
       // anything
-      if (idx == -1 &&
-          (dealii::internal::p4est::functions<dim>::quadrant_overlaps_tree(
-             const_cast<typename dealii::internal::p4est::types<dim>::tree *>(
-               &tree),
-             &p4est_cell) == false))
+      if (!cell_exists && (dealii::internal::amr::element_overlaps_tree<dim>(
+                             forest, tree, &p4est_cell) == false))
         return;
 
-      bool p4est_has_children = (idx == -1);
+      bool p4est_has_children = (!cell_exists);
 
-      // check if this quadrant is in the list
+      // check if this element is in the list
       CellData cell_data;
-      cell_data.quadrant = p4est_cell;
-      int pos            = cell_data_search(cell_data, cells_to_compute);
+      cell_data.element = p4est_cell;
+      int pos           = cell_data_search(cell_data, cells_to_compute);
       if (pos != -1)
         {
           std::vector<CellData> tmp;
@@ -1113,12 +1114,15 @@ namespace FETools
       // search recursively over this tree
       if (p4est_has_children)
         {
-          typename dealii::internal::p4est::types<dim>::quadrant
+          typename dealii::internal::amr::types<dim>::element
             p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-          dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                               p4est_child);
 
+          dealii::internal::amr::element_children<dim>(
+            forest,
+            dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+            &p4est_cell,
+            p4est_child);
           for (unsigned int c = 0; c < GeometryInfo<dim>::max_children_per_cell;
                ++c)
             {
@@ -1195,26 +1199,25 @@ namespace FETools
     template <int dim, int spacedim, class OutVector>
     void
     ExtrapolateImplementation<dim, spacedim, OutVector>::add_new_need(
-      const typename dealii::internal::p4est::types<dim>::forest   &forest,
-      const typename dealii::internal::p4est::types<dim>::locidx   &tree_index,
-      const typename DoFHandler<dim, spacedim>::cell_iterator      &dealii_cell,
-      const typename dealii::internal::p4est::types<dim>::quadrant &p4est_cell,
-      std::vector<CellData>                                        &new_needs)
+      const typename dealii::internal::amr::types<dim>::forest  *forest,
+      const typename dealii::internal::amr::types<dim>::locidx   tree_index,
+      const typename DoFHandler<dim, spacedim>::cell_iterator   &dealii_cell,
+      const typename dealii::internal::amr::types<dim>::element &p4est_cell,
+      std::vector<CellData>                                     &new_needs)
     {
       const FiniteElement<dim, spacedim> &fe =
         dealii_cell->get_dof_handler().get_fe();
       const unsigned int dofs_per_cell = fe.n_dofs_per_cell();
 
       CellData cell_data(dofs_per_cell);
-      cell_data.quadrant   = p4est_cell;
+      cell_data.element    = p4est_cell;
       cell_data.tree_index = tree_index;
-      cell_data.receiver =
-        dealii::internal::p4est::functions<dim>::comm_find_owner(
-          const_cast<typename dealii::internal::p4est::types<dim>::forest *>(
-            &forest),
-          tree_index,
-          &p4est_cell,
-          dealii_cell->level_subdomain_id());
+      cell_data.receiver   = dealii::internal::amr::comm_find_owner<dim>(
+        const_cast<typename dealii::internal::amr::types<dim>::forest *>(
+          forest),
+        tree_index,
+        &p4est_cell,
+        dealii_cell->level_subdomain_id());
 
       cell_data_insert(cell_data, new_needs);
     }
@@ -1287,7 +1290,15 @@ namespace FETools
       // or all needs are collected.
       // Otherwise we can run into a deadlock if a cell needed from another
       // process itself needs some data from us.
-      unsigned int ready = 0;
+      const parallel::distributed::Triangulation<dim, spacedim> *tr =
+        (dynamic_cast<const parallel::distributed::Triangulation<dim, spacedim>
+                        *>(&dof2.get_triangulation()));
+
+      Assert(tr != nullptr,
+             ExcMessage(
+               "Need parallel::distributed::triangulation for this to work"));
+      const auto   forest = tr->parallel_forest;
+      unsigned int ready  = 0;
       do
         {
           for (const auto &need : received_needs)
@@ -1311,8 +1322,12 @@ namespace FETools
                 received_needs.begin();
               while (recv != received_needs.end())
                 {
-                  if (dealii::internal::p4est::quadrant_is_equal<dim>(
-                        recv->quadrant, comp.quadrant))
+                  if (dealii::internal::amr::element_is_equal<dim>(
+                        forest,
+                        dealii::internal::amr::get_eclass<dim>(forest,
+                                                               comp.tree_index),
+                        &recv->element,
+                        &comp.element))
                     {
                       recv->dof_values = comp.dof_values;
                       cells_to_send.push_back(*recv);
@@ -1442,28 +1457,29 @@ namespace FETools
       {
         for (const auto &cell : dof2.cell_iterators_on_level(0))
           {
-            if (dealii::internal::p4est::tree_exists_locally<dim>(
+            if (dealii::internal::amr::tree_exists_locally<dim>(
                   tr->parallel_forest,
                   tr->coarse_cell_to_p4est_tree_permutation[cell->index()]) ==
                 false)
               continue;
 
-            typename dealii::internal::p4est::types<dim>::quadrant
+            typename dealii::internal::amr::types<dim>::element
               p4est_coarse_cell;
-            const typename dealii::internal::p4est::types<dim>::locidx
-                                                                tree_index =
-                                                                  tr->coarse_cell_to_p4est_tree_permutation[cell->index()];
-            typename dealii::internal::p4est::types<dim>::tree *tree =
-              tr->init_tree(cell->index());
+            const typename dealii::internal::amr::types<dim>::locidx
+              tree_index =
+                tr->coarse_cell_to_p4est_tree_permutation[cell->index()];
 
-            dealii::internal::p4est::init_coarse_quadrant<dim>(
-              p4est_coarse_cell);
+            typename dealii::internal::amr::types<dim>::tree tree =
+              dealii::internal::amr::forest_get_tree<dim>(tr->parallel_forest,
+                                                          tree_index);
 
-            queue.push({*tr->parallel_forest,
-                        *tree,
-                        tree_index,
-                        cell,
-                        p4est_coarse_cell});
+
+            dealii::internal::amr::init_coarse_element<dim>(tr->parallel_forest,
+                                                            tree_index,
+                                                            &p4est_coarse_cell);
+
+            queue.push(
+              {tr->parallel_forest, tree, tree_index, cell, p4est_coarse_cell});
           }
       }
 
@@ -1471,16 +1487,16 @@ namespace FETools
         {
           const WorkPackage &data = queue.front();
 
-          const typename dealii::internal::p4est::types<dim>::forest &forest =
+          const typename dealii::internal::amr::types<dim>::forest *forest =
             data.forest;
-          const typename dealii::internal::p4est::types<dim>::tree &tree =
+          const typename dealii::internal::amr::types<dim>::tree tree =
             data.tree;
-          const typename dealii::internal::p4est::types<dim>::locidx
-            &tree_index = data.tree_index;
+          const typename dealii::internal::amr::types<dim>::locidx tree_index =
+            data.tree_index;
           const typename DoFHandler<dim, spacedim>::cell_iterator &dealii_cell =
             data.dealii_cell;
-          const typename dealii::internal::p4est::types<dim>::quadrant
-            &p4est_cell = data.p4est_cell;
+          typename dealii::internal::amr::types<dim>::element p4est_cell =
+            data.p4est_cell;
 
           interpolate_recursively(
             forest, tree, tree_index, dealii_cell, p4est_cell, u2_relevant, u2);
@@ -1489,12 +1505,15 @@ namespace FETools
           if (dealii_cell->has_children())
             {
               Assert(dealii_cell->has_children(), ExcInternalError());
-              typename dealii::internal::p4est::types<dim>::quadrant
+              typename dealii::internal::amr::types<dim>::element
                 p4est_child[GeometryInfo<dim>::max_children_per_cell];
 
-              dealii::internal::p4est::init_quadrant_children<dim>(p4est_cell,
-                                                                   p4est_child);
 
+              dealii::internal::amr::element_children<dim>(
+                forest,
+                dealii::internal::amr::get_eclass<dim>(forest, tree_index),
+                &p4est_cell,
+                p4est_child);
               for (unsigned int c = 0;
                    c < GeometryInfo<dim>::max_children_per_cell;
                    ++c)
@@ -1504,6 +1523,7 @@ namespace FETools
                             dealii_cell->child(c),
                             p4est_child[c]});
             }
+
           queue.pop();
         }
 

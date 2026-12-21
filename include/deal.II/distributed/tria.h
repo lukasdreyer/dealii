@@ -21,7 +21,7 @@
 #include <deal.II/base/observer_pointer.h>
 #include <deal.II/base/template_constraints.h>
 
-#include <deal.II/distributed/p4est_wrappers.h>
+#include <deal.II/distributed/amr.h>
 #include <deal.II/distributed/tria_base.h>
 
 #include <deal.II/grid/tria.h>
@@ -91,7 +91,6 @@ namespace internal
   } // namespace parallel
 } // namespace internal
 #endif
-
 
 
 #ifdef DEAL_II_WITH_P4EST
@@ -447,25 +446,7 @@ namespace parallel
       bool
       are_vertices_communicated_to_p4est() const;
 
-      /**
-       * Transfer data across forests.
-       *
-       * Besides the actual @p parallel_forest, which has been already refined
-       * and repartitioned, this function also needs information about its
-       * previous state, i.e. the locally owned intervals in p4est's
-       * sc_array of each processor. This information needs to be memcopyied
-       * out of the old p4est object and has to be provided via the parameter
-       * @p previous_global_first_quadrant.
-       *
-       * Data has to be previously packed with
-       * DistributedTriangulationBase::DataTransfer::pack_data().
-       */
-      void
-      execute_transfer(
-        const typename dealii::internal::p4est::types<dim>::forest
-          *parallel_forest,
-        const typename dealii::internal::p4est::types<dim>::gloidx
-          *previous_global_first_quadrant);
+
 
       /**
        * Implementation of the same function as in the base class.
@@ -728,7 +709,7 @@ namespace parallel
        * parallel::distributed::Triangulation::get_p4est().
        */
       void
-      load(const typename dealii::internal::p4est::types<dim>::forest *forest);
+      load(const typename dealii::internal::amr::types<dim>::forest *forest);
 
       /**
        * Return a permutation vector for the order the coarse cells are handed
@@ -754,7 +735,7 @@ namespace parallel
        * @warning If you modify the p4est object, internal data structures
        * can become inconsistent.
        */
-      const typename dealii::internal::p4est::types<dim>::forest *
+      const typename dealii::internal::amr::types<dim>::forest *
       get_p4est() const;
 
       /**
@@ -798,19 +779,19 @@ namespace parallel
        * each tree is rooted in a coarse grid cell, this data structure holds
        * the connectivity between the cells of the coarse grid.
        */
-      typename dealii::internal::p4est::types<dim>::connectivity *connectivity;
+      typename dealii::internal::amr::types<dim>::connectivity *connectivity;
 
       /**
        * A data structure that holds the local part of the global
        * triangulation.
        */
-      typename dealii::internal::p4est::types<dim>::forest *parallel_forest;
+      typename dealii::internal::amr::types<dim>::forest *parallel_forest;
 
       /**
        * A data structure that holds some information about the ghost cells of
        * the triangulation.
        */
-      typename dealii::internal::p4est::types<dim>::ghost *parallel_ghost;
+      typename dealii::internal::amr::types<dim>::ghost *parallel_ghost;
 
       /**
        * Go through all p4est trees and record the relations between locally
@@ -837,6 +818,26 @@ namespace parallel
       update_cell_relations();
 
       /**
+       * Transfer data across forests.
+       *
+       * Besides the actual @p parallel_forest, which has been already refined
+       * and repartitioned, this function also needs information about its
+       * previous state, i.e. the locally owned intervals in p4est's
+       * sc_array of each processor. This information needs to be memcopyied
+       * out of the old p4est object and has to be provided via the parameter
+       * @p previous_global_first_quadrant.
+       *
+       * Data has to be previously packed with
+       * DistributedTriangulationBase::DataTransfer::pack_data().
+       */
+      void
+      execute_transfer(const typename dealii::internal::amr::types<dim>::forest
+                         *parallel_forest,
+                       const typename dealii::internal::amr::types<dim>::gloidx
+                         *previous_global_first_quadrant);
+
+
+      /**
        * Two arrays that store which p4est tree corresponds to which coarse
        * grid cell and vice versa. We need these arrays because p4est goes
        * with the original order of coarse cells when it sets up its forest,
@@ -855,13 +856,6 @@ namespace parallel
         p4est_tree_to_coarse_cell_permutation;
 
       /**
-       * Return a pointer to the p4est tree that belongs to the given
-       * dealii_coarse_cell_index()
-       */
-      typename dealii::internal::p4est::types<dim>::tree *
-      init_tree(const int dealii_coarse_cell_index) const;
-
-      /**
        * The function that computes the permutation between the two data
        * storage schemes.
        */
@@ -874,8 +868,7 @@ namespace parallel
        *
        * This function exists in 2d and 3d variants.
        */
-      void copy_new_triangulation_to_p4est(std::integral_constant<int, 2>);
-      void copy_new_triangulation_to_p4est(std::integral_constant<int, 3>);
+      void copy_new_triangulation_to_amr(std::integral_constant<int, dim>);
 
       /**
        * Copy the local part of the refined forest from p4est into the
