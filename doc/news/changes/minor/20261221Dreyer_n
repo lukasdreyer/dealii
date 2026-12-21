@@ -1,0 +1,5 @@
+Fixed: The mesh smoothing in 3d determined the refined lines of
+tetrahedra, wedges, and pyramids as if they were hexahedra. Now all lines of a
+refined cell that is not a hexahedron count as refined.
+<br>
+(Lukas Dreyer, 2026/12/21)
