@@ -1,0 +1,6 @@
+
+DEAL::FE_PyramidP<3>(1): second derivatives OK, third derivatives OK
+DEAL::FE_PyramidP<3>(2): second derivatives OK
+DEAL::FE_PyramidP<3>(3): second derivatives OK
+DEAL::FE_PyramidP<3>(2): Hessian of a quadratic function exact
+DEAL::FE_PyramidP<3>(3): Hessian of a quadratic function exact

@@ -126,7 +126,8 @@ public:
   /**
    * @copydoc ScalarPolynomialsBase::compute_grad_grad()
    *
-   * @note Only implemented for simplices.
+   * @note Only implemented for derived classes that implement
+   * evaluate_orthogonal_basis_2nd_derivative().
    */
   Tensor<2, dim>
   compute_grad_grad(const unsigned int i, const Point<dim> &p) const override;

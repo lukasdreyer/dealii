@@ -64,6 +64,19 @@ public:
   virtual std::unique_ptr<ScalarPolynomialsBase<dim>>
   clone() const override;
 
+  /**
+   * @copydoc ScalarPolynomialsBase::compute_3rd_derivative()
+   *
+   * @note Only implemented for degree 1, e.g., for the derivatives of the
+   * Jacobian of a MappingFE with FE_PyramidP of degree 1. The third
+   * derivatives of the rational basis functions are not bounded at the tip
+   * of the pyramid: there, the limit along the axis of the pyramid is
+   * returned.
+   */
+  Tensor<3, dim>
+  compute_3rd_derivative(const unsigned int i,
+                         const Point<dim>  &p) const override;
+
 private:
   /**
    * Evaluate the orthogonal basis at point @p p. The indices @p i, @p j
@@ -106,6 +119,32 @@ private:
   Tensor<1, dim>
   evaluate_orthogonal_basis_derivative(const unsigned int i,
                                        const Point<dim>  &p) const override;
+
+  /**
+   * Evaluate the second derivative of the orthogonal basis at point @p p.
+   * The indices @p i, @p j and @p k correspond to the polynomial degrees of
+   * the Jacobi polynomials, see @cite Bergot2010 proposition 1.10.
+   *
+   * The basis functions are rational, and the second derivatives of most of
+   * them are not bounded at the tip of the pyramid: there, zero is returned
+   * for those functions.
+   */
+  Tensor<2, dim>
+  evaluate_orthogonal_basis_2nd_derivative_by_degree(
+    const unsigned int i,
+    const unsigned int j,
+    const unsigned int k,
+    const Point<dim>  &p) const override;
+
+  /**
+   * Evaluate the second derivative of the orthogonal basis function @p i at
+   * point @p p. This function determines the corresponding indices for the
+   * Jacobi polynomials and calls the function taking all indices as
+   * arguments.
+   */
+  Tensor<2, dim>
+  evaluate_orthogonal_basis_2nd_derivative(const unsigned int i,
+                                           const Point<dim>  &p) const override;
 };
 
 
