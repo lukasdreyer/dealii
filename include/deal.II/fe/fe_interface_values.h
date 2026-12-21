@@ -2813,6 +2813,9 @@ FEInterfaceValues<dim, spacedim>::reinit(const CellIteratorType &cell,
       fe_face_values_neighbor = nullptr;
     }
 
+  const_cast<unsigned int &>(this->n_quadrature_points) =
+    fe_face_values->n_quadrature_points;
+
   std::vector<types::global_dof_index> interface_dof_indices(
     fe_face_values->get_fe().n_dofs_per_cell());
 
