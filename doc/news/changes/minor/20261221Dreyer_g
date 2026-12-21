@@ -1,0 +1,9 @@
+New: The tetrahedral refinement choices RefinementChoices::Pyramids49,
+RefinementChoices::Pyramids57, and RefinementChoices::Pyramids68 (or
+IsotropicRefinementChoice::cut_tet_pyramids_49 etc. for
+CellAccessor::set_refine_choice()) refine a tetrahedron into the four
+tetrahedra at its vertices and two pyramids, as t8code does for the
+tetrahedra that are descendants of pyramids. They are only used if set
+explicitly, and only in triangulations that contain pyramids.
+<br>
+(Lukas Dreyer, 2026/12/21)

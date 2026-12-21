@@ -1,0 +1,15 @@
+
+DEAL:0:mesh 0::serial: 2057 active cells, choice 4: 42 cells, choice 6: 43 cells, choice 7: 176 cells
+DEAL:0:mesh 0::copy: 1968 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+DEAL:0:mesh 1::serial: 1171 active cells, choice 4: 23 cells, choice 6: 21 cells, choice 7: 107 cells
+DEAL:0:mesh 1::copy: 1206 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+DEAL:0:mesh 2::serial: 1923 active cells, choice 1: 78 cells, choice 2: 46 cells, choice 3: 21 cells, choice 4: 18 cells, choice 6: 20 cells, choice 7: 74 cells
+DEAL:0:mesh 2::copy: 1900 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+
+DEAL:1:mesh 0::serial: 2057 active cells, choice 4: 42 cells, choice 6: 43 cells, choice 7: 176 cells
+DEAL:1:mesh 0::copy: 1961 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+DEAL:1:mesh 1::serial: 1171 active cells, choice 4: 23 cells, choice 6: 21 cells, choice 7: 107 cells
+DEAL:1:mesh 1::copy: 1076 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+DEAL:1:mesh 2::serial: 1923 active cells, choice 1: 78 cells, choice 2: 46 cells, choice 3: 21 cells, choice 4: 18 cells, choice 6: 20 cells, choice 7: 74 cells
+DEAL:1:mesh 2::copy: 1728 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+

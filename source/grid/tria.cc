@@ -6560,6 +6560,7 @@ namespace internal
           unsigned int needed_lines_pair   = 0;
           unsigned int needed_faces_pair   = 0;
           bool         contains_pyramid    = false;
+          bool         creates_pyramid     = false;
           for (int level_no = triangulation.levels.size() - 2; level_no >= 0;
                --level_no)
             {
@@ -6579,13 +6580,37 @@ namespace internal
 
                     // Now count up how many new cells, faces, edges, and
                     // vertices we will need to allocate to do this refinement.
-                    needed_cells += cell_reference_cell.n_isotropic_children();
+                    // Tetrahedra may be refined into tetrahedra and pyramids.
+                    [[maybe_unused]] const bool tetrahedron_with_pyramids =
+                      cell_reference_cell == ReferenceCells::Tetrahedron &&
+                      cell->refine_choice() >=
+                        static_cast<std::uint8_t>(
+                          IsotropicRefinementChoice::cut_tet_pyramids_68) &&
+                      cell->refine_choice() <=
+                        static_cast<std::uint8_t>(
+                          IsotropicRefinementChoice::cut_tet_pyramids_49);
+                    needed_cells +=
+                      tetrahedron_with_pyramids ?
+                        6 :
+                        cell_reference_cell.n_isotropic_children();
 
                     switch (cell_reference_cell)
                       {
                         case ReferenceCells::Tetrahedron:
-                          needed_lines_single += 1;
-                          needed_faces_single += 8;
+                          if (tetrahedron_with_pyramids)
+                            {
+                              // - no new lines and vertices
+                              // - 4 triangles that cut off the tetrahedra at
+                              //   the vertices, and the common quadrilateral
+                              //   base of the two pyramids
+                              needed_faces_single += 5;
+                              creates_pyramid = true;
+                            }
+                          else
+                            {
+                              needed_lines_single += 1;
+                              needed_faces_single += 8;
+                            }
                           break;
 
                         case ReferenceCells::Pyramid:
@@ -6691,6 +6716,21 @@ namespace internal
               triangulation.reference_cells.insert(
                 triangulation.reference_cells.begin(),
                 ReferenceCells::Tetrahedron);
+
+          // Tetrahedra refined into tetrahedra and pyramids create pyramids.
+          // The storage of the cells (see Strides) is only large enough for
+          // pyramids if the triangulation already contains them, which is the
+          // case these refinement choices are made for (tetrahedra that are
+          // descendants of pyramids).
+          AssertThrow(!creates_pyramid ||
+                        std::find(triangulation.reference_cells.begin(),
+                                  triangulation.reference_cells.end(),
+                                  ReferenceCells::Pyramid) !=
+                          triangulation.reference_cells.end(),
+                      ExcMessage(
+                        "Tetrahedra can only be refined into tetrahedra and "
+                        "pyramids (RefinementChoices::Pyramids49 etc.) in a "
+                        "triangulation that contains pyramids."));
 
           // now count the faces and lines which were flagged for
           // refinement
@@ -7192,18 +7232,49 @@ namespace internal
 
                 const auto cell_reference_cell = cell->reference_cell();
 
-                unsigned int       n_new_lines = 0;
-                unsigned int       n_new_faces = 0;
+                unsigned int n_new_lines = 0;
+                unsigned int n_new_faces = 0;
+                // The way the cell is refined: there are several ways to
+                // refine a tetrahedron, all other cells are refined
+                // isotropically.
+                RefinementChoice<dim> refinement_choice =
+                  RefinementChoices::Isotropic<dim>;
+                if (cell_reference_cell == ReferenceCells::Tetrahedron)
+                  {
+                    // If we are refining a tetrahedron, then the refinement
+                    // choice must be set by this point.
+                    const std::uint8_t choice = cell->refine_choice();
+                    Assert(
+                      choice >= static_cast<std::uint8_t>(
+                                  IsotropicRefinementChoice::cut_tet_68) &&
+                        choice <=
+                          static_cast<std::uint8_t>(
+                            IsotropicRefinementChoice::cut_tet_pyramids_49),
+                      ExcMessage(
+                        "A tetrahedron was flagged for refinement without "
+                        "a valid refinement choice."));
+                    refinement_choice = RefinementChoice<dim>(
+                      static_cast<IsotropicRefinementChoice>(choice));
+                  }
+
                 const unsigned int n_new_cells =
-                  cell_reference_cell.n_isotropic_children();
+                  cell_reference_cell.n_children(refinement_choice);
 
                 // Must match the information used close the beginning of this
                 // function.
                 switch (cell_reference_cell)
                   {
                     case ReferenceCells::Tetrahedron:
-                      n_new_lines = 1;
-                      n_new_faces = 8;
+                      if (refinement_choice.has_pyramid_children())
+                        {
+                          n_new_lines = 0;
+                          n_new_faces = 5;
+                        }
+                      else
+                        {
+                          n_new_lines = 1;
+                          n_new_faces = 8;
+                        }
                       break;
 
                     case ReferenceCells::Pyramid:
@@ -7388,8 +7459,6 @@ namespace internal
                   } // GET_VERTICES
 
 
-                  unsigned int chosen_line_tetrahedron = 0;
-
                   // set up new lines
                   switch (cell_reference_cell)
                     {
@@ -7399,36 +7468,23 @@ namespace internal
                             new_line_vertices = {
                               {{{6, 8}}, {{5, 7}}, {{4, 9}}}};
 
-                          // If we are refining a tetrahedron, then the
-                          // refinement choice must be set by this point.
-                          const std::uint8_t refinement_choice =
-                            cell->refine_choice();
-                          if (refinement_choice ==
-                              static_cast<std::uint8_t>(
-                                IsotropicRefinementChoice::cut_tet_68))
-                            chosen_line_tetrahedron = 0;
-                          else if (refinement_choice ==
-                                   static_cast<std::uint8_t>(
-                                     IsotropicRefinementChoice::cut_tet_57))
-                            chosen_line_tetrahedron = 1;
-                          else if (refinement_choice ==
-                                   static_cast<std::uint8_t>(
-                                     IsotropicRefinementChoice::cut_tet_49))
-                            chosen_line_tetrahedron = 2;
-                          else
-                            Assert(false,
-                                   ExcMessage(
-                                     "A tetrahedron was flagged for refinement "
-                                     "without a valid refinement choice."));
-
+                          // Tetrahedra store their refinement choice (an
+                          // IsotropicRefinementChoice) as refinement case.
                           cell->set_refinement_case(
-                            RefinementCase<dim>(chosen_line_tetrahedron + 1));
+                            RefinementCase<dim>(static_cast<std::uint8_t>(
+                              static_cast<IsotropicRefinementChoice>(
+                                refinement_choice))));
 
-                          new_lines[0]->set_bounding_object_indices(
-                            {vertex_indices
-                               [new_line_vertices[chosen_line_tetrahedron][0]],
-                             vertex_indices[new_line_vertices
-                                              [chosen_line_tetrahedron][1]]});
+                          // The choices that create pyramids do not create a
+                          // new line.
+                          const unsigned int chosen_line_tetrahedron =
+                            refinement_choice.new_tetrahedron_line();
+                          if (n_new_lines == 1)
+                            new_lines[0]->set_bounding_object_indices(
+                              {vertex_indices[new_line_vertices
+                                                [chosen_line_tetrahedron][0]],
+                               vertex_indices[new_line_vertices
+                                                [chosen_line_tetrahedron][1]]});
                         }
                         break;
 
@@ -7531,7 +7587,7 @@ namespace internal
                     // are filled in multiple steps. The order is once again
                     // determined by the reference cell and the refinement
                     // algorithms used by the faces. (For Tetrahedron
-                    // `chosen_line_tetrahedron` is also relevant).
+                    // `refinement_choice` is also relevant).
                     //  1. Get the lines from the faces that are Quadrilaterals.
                     //
                     //     .- -.- -.
@@ -7676,7 +7732,7 @@ namespace internal
                     // into `relevant_lines`.
                     const auto &new_face_lines =
                       cell_reference_cell.new_isotropic_child_face_lines(
-                        chosen_line_tetrahedron);
+                        refinement_choice);
 
                     // The created lines might not be oriented according to the
                     // expectation of the face's reference cell. Consequently,
@@ -7687,7 +7743,7 @@ namespace internal
                     const auto &new_face_lines_vert =
                       cell_reference_cell
                         .new_isotropic_child_face_line_vertices(
-                          chosen_line_tetrahedron);
+                          refinement_choice);
 
                     // When fixing the orientation of lines for hexes the
                     // calculated orientation of one line can be used for some
@@ -7846,7 +7902,7 @@ namespace internal
                     // stored in the ReferenceCell and retrieved here.
                     const auto cell_faces =
                       cell_reference_cell.new_isotropic_child_cell_faces(
-                        chosen_line_tetrahedron);
+                        refinement_choice);
 
                     // We also need to account for potential orientation
                     // mismatches between the face and the cell's ReferenceCell.
@@ -7854,7 +7910,7 @@ namespace internal
                     // details.)
                     const auto new_cells_vertices =
                       cell_reference_cell.new_isotropic_child_cell_vertices(
-                        chosen_line_tetrahedron);
+                        refinement_choice);
 
                     // 1. Preserve data that can only be extracted from active
                     //    cells.
@@ -13256,14 +13312,15 @@ namespace internal
                     // the inner faces and lines are the ones of the children
                     // that are not children of the faces of the cell or lines
                     // of these. tetrahedra: the 8 faces of the inner
-                    // octahedron's tetrahedra and the cut line. pyramids: the
-                    // 13 faces between the children and the 4 lines from the
-                    // center of the base to the middles of the upper lines.
-                    // wedges: the 3+3 quadrilaterals
-                    // between the corner children and the middle child of
-                    // each layer, the 4 triangles between the layers and the
-                    // 3 inner lines of these triangles. there is no inner
-                    // vertex.
+                    // octahedron's tetrahedra and the cut line, or, if the
+                    // octahedron is split into two pyramids, the 4 faces that
+                    // cut off the corners and the base of the pyramids.
+                    // pyramids: the 13 faces between the children and the 4
+                    // lines from the center of the base to the middles of the
+                    // upper lines. wedges: the 3+3 quadrilaterals between the
+                    // corner children and the middle child of each layer, the 4
+                    // triangles between the layers and the 3 inner lines of
+                    // these triangles. there is no inner vertex.
                     std::set<unsigned int> outer_quads, outer_lines;
                     for (const unsigned int f : cell->face_indices())
                       for (unsigned int c = 0; c < cell->face(f)->n_children();
@@ -13289,15 +13346,18 @@ namespace internal
                               inner_lines.insert(child->line_index(l)).second)
                             lines_to_delete.push_back(child->line(l));
                       }
+                    [[maybe_unused]] const bool tetrahedron_with_pyramids =
+                      ref_cell == ReferenceCells::Tetrahedron &&
+                      cell->n_children() == 6;
                     AssertDimension(quads_to_delete.size(),
                                     ref_cell == ReferenceCells::Tetrahedron ?
-                                      8 :
+                                      (tetrahedron_with_pyramids ? 5 : 8) :
                                       (ref_cell == ReferenceCells::Pyramid ?
                                          13 :
                                          10));
                     AssertDimension(lines_to_delete.size(),
                                     ref_cell == ReferenceCells::Tetrahedron ?
-                                      1 :
+                                      (tetrahedron_with_pyramids ? 0 : 1) :
                                       (ref_cell == ReferenceCells::Pyramid ?
                                          4 :
                                          3));

@@ -1,0 +1,37 @@
+
+DEAL:mesh 0::coarse mesh: 48 cells (Pyramid 48, 35 vertices, 118 lines, 132 faces), 1 levels
+DEAL:mesh 0::192 cells (Pyramid 128, Tet 64, 139 vertices, 590 lines, 628 faces), 2 levels
+DEAL:mesh 0::  refined: Pyramid Isotropic 16, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 224, wrong children 0
+DEAL:mesh 0::869 cells (Pyramid 487, Tet 382, 530 vertices, 2440 lines, 2713 faces), 3 levels
+DEAL:mesh 0::  refined: Pyramid Isotropic 79, Tet Pyramids57 22, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 816, wrong children 0
+DEAL:mesh 0::4959 cells (Pyramid 2312, Tet 2647, 2164 vertices, 11344 lines, 14165 faces), 4 levels
+DEAL:mesh 0::  refined: Pyramid Isotropic 394, Tet Cut57 47, Tet Cut68 43, Tet Pyramids57 147, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 2768, wrong children 0
+DEAL:mesh 0::back at the coarse mesh: yes
+DEAL:mesh 0::480 cells (Pyramid 288, Tet 192, 189 vertices, 978 lines, 1284 faces), 2 levels
+DEAL:mesh 0::  refined: Pyramid Isotropic 48, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0
+DEAL:mesh 0::4032 cells (Pyramid 2112, Tet 1920, 1241 vertices, 7498 lines, 10596 faces), 3 levels
+DEAL:mesh 0::  refined: Pyramid Isotropic 336, Tet Pyramids49 64, Tet Pyramids57 64, Tet Pyramids68 64, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0
+DEAL:mesh 1::coarse mesh: 28 cells (Hex 4, Pyramid 24, 31 vertices, 86 lines, 84 faces), 1 levels
+DEAL:mesh 1::114 cells (Hex 18, Pyramid 64, Tet 32, 108 vertices, 398 lines, 392 faces), 2 levels
+DEAL:mesh 1::  refined: Hex Isotropic 2, Pyramid Isotropic 8, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 120, wrong children 0
+DEAL:mesh 1::504 cells (Hex 74, Pyramid 241, Tet 189, 418 vertices, 1661 lines, 1686 faces), 3 levels
+DEAL:mesh 1::  refined: Hex Isotropic 10, Pyramid Isotropic 39, Tet Pyramids57 11, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 508, wrong children 0
+DEAL:mesh 1::2764 cells (Hex 340, Pyramid 1131, Tet 1293, 1700 vertices, 7494 lines, 8447 faces), 4 levels
+DEAL:mesh 1::  refined: Hex Isotropic 48, Pyramid Isotropic 191, Tet Cut57 22, Tet Cut68 21, Tet Pyramids57 76, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 1824, wrong children 0
+DEAL:mesh 1::back at the coarse mesh: yes
+DEAL:mesh 1::272 cells (Hex 32, Pyramid 144, Tet 96, 157 vertices, 666 lines, 780 faces), 2 levels
+DEAL:mesh 1::  refined: Hex Isotropic 4, Pyramid Isotropic 24, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0
+DEAL:mesh 1::2272 cells (Hex 256, Pyramid 1056, Tet 960, 985 vertices, 4898 lines, 6300 faces), 3 levels
+DEAL:mesh 1::  refined: Hex Isotropic 36, Pyramid Isotropic 168, Tet Pyramids49 32, Tet Pyramids57 32, Tet Pyramids68 32, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0
+DEAL:mesh 2::coarse mesh: 52 cells (Pyramid 20, Tet 32, 31 vertices, 110 lines, 132 faces), 1 levels
+DEAL:mesh 2::192 cells (Pyramid 55, Tet 137, 119 vertices, 523 lines, 583 faces), 2 levels
+DEAL:mesh 2::  refined: Pyramid Isotropic 7, Tet Cut49 1, Tet Cut57 4, Tet Cut68 6, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 180, wrong children 0
+DEAL:mesh 2::820 cells (Pyramid 197, Tet 623, 429 vertices, 2073 lines, 2430 faces), 3 levels
+DEAL:mesh 2::  refined: Pyramid Isotropic 31, Tet Cut49 8, Tet Cut57 21, Tet Cut68 33, Tet Pyramids57 11, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 692, wrong children 0
+DEAL:mesh 2::4557 cells (Pyramid 919, Tet 3638, 1727 vertices, 9486 lines, 12437 faces), 4 levels
+DEAL:mesh 2::  refined: Pyramid Isotropic 155, Tet Cut49 52, Tet Cut57 119, Tet Cut68 229, Tet Pyramids57 62, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 2312, wrong children 0
+DEAL:mesh 2::back at the coarse mesh: yes
+DEAL:mesh 2::456 cells (Pyramid 120, Tet 336, 157 vertices, 854 lines, 1176 faces), 2 levels
+DEAL:mesh 2::  refined: Pyramid Isotropic 20, Tet Cut49 4, Tet Cut57 11, Tet Cut68 17, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0
+DEAL:mesh 2::3702 cells (Pyramid 906, Tet 2796, 985 vertices, 6281 lines, 9321 faces), 3 levels
+DEAL:mesh 2::  refined: Pyramid Isotropic 140, Tet Cut49 41, Tet Cut57 79, Tet Cut68 155, Tet Pyramids49 24, Tet Pyramids57 41, Tet Pyramids68 28, volume 8.00000, bad cells 0, bad children 0, twisted faces 0, subfaces 0, wrong children 0

@@ -299,6 +299,27 @@ ReferenceCell<dim>::child_cell_on_face(
   // All other cells only support isotropic refinement of faces
   Assert(face_refinement_choice == RefinementChoices::Isotropic<dim - 1>,
          ExcNotImplemented());
+
+  // A tetrahedron refined into tetrahedra and pyramids has the same
+  // tetrahedra at its vertices as for the other choices, but the middle
+  // subface of each face belongs to one of the two pyramids (children 4 and 5,
+  // with apex 4 and 9 for Pyramids49 etc.). The middle subface does not depend
+  // on the orientation of the face.
+  if constexpr (dim == 3)
+    if (*this == ReferenceCells::Tetrahedron &&
+        cell_refinement_choice.has_pyramid_children())
+      {
+        AssertIndexRange(subface, 4);
+        // indexed by RefinementChoice::new_tetrahedron_line() and face_no
+        static constexpr ndarray<unsigned int, 3, 4> middle_child = {
+          {/* Pyramids68 */ {{4, 5, 4, 5}},
+           /* Pyramids57 */ {{4, 5, 5, 4}},
+           /* Pyramids49 */ {{4, 4, 5, 5}}}};
+        if (subface == 3)
+          return middle_child[cell_refinement_choice.new_tetrahedron_line()]
+                             [face_no];
+      }
+
   return child_cell_on_face(face_no, subface, combined_orientation);
 }
 

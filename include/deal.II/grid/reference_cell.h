@@ -447,6 +447,13 @@ public:
    * returns RefinementChoices::Cut49, RefinementChoices::Cut57, and
    * RefinementChoices::Cut68 and for a triangle this returns
    * RefinementChoices::Isotropic.
+   *
+   * @note The choices that refine a tetrahedron into tetrahedra and pyramids
+   * (RefinementChoices::Pyramids49, RefinementChoices::Pyramids57, and
+   * RefinementChoices::Pyramids68) are not included: they are only used if
+   * set explicitly (see CellAccessor::set_refine_choice()), and code that
+   * loops over all ways to refine a cell (e.g., to compute prolongation
+   * matrices) does not support them.
    */
   ArrayView<const RefinementChoice<dim>>
   refinement_choices() const;
@@ -482,8 +489,10 @@ public:
    * ReferenceCell. Hypercubes support every non-tetrahedral RefinementChoice
    * (e.g., RefinementChoices::CutX or RefinementChoices::Isotropic) and
    * tetrahedra only support RefinementChoices::Cut49,
-   * RefinementChoices::Cut57, and RefinementChoices::Cut68. All other
-   * ReferenceCells only support RefinementChoices::Isotropic.
+   * RefinementChoices::Cut57, RefinementChoices::Cut68,
+   * RefinementChoices::Pyramids49, RefinementChoices::Pyramids57, and
+   * RefinementChoices::Pyramids68. All other ReferenceCells only support
+   * RefinementChoices::Isotropic.
    */
   constexpr bool
   is_compatible_with(const RefinementChoice<dim> &refinement_choice) const;
@@ -549,6 +558,11 @@ public:
    * a quadrilateral face are the ones at the face vertex with the same index,
    * and child 3 of a triangular face is the one in its middle.
    *
+   * For tetrahedra, this function assumes that the cell was refined into eight
+   * tetrahedra (RefinementChoices::Cut49, RefinementChoices::Cut57, or
+   * RefinementChoices::Cut68, which have the same children at the faces). Use
+   * the function below for RefinementChoices::Pyramids49 etc.
+   *
    * The <tt>combined_orientation</tt> argument determines how this function
    * handles faces oriented in the standard and non-standard orientation:
    * @p subface is the number of the child of the face (i.e., in the
@@ -589,10 +603,11 @@ public:
    * cell with @p cell_refinement_choice. The face's orientation relative to
    * the cell is given by @p combined_orientation.
    *
-   * Faces of cells which are refined isotropically (including the three
-   * tetrahedral refinements RefinementChoices::Cut49,
-   * RefinementChoices::Cut57, and RefinementChoices::Cut68) are refined
-   * isotropically.
+   * Faces of cells which are refined isotropically (including the tetrahedral
+   * refinements RefinementChoices::Cut49, RefinementChoices::Cut57,
+   * RefinementChoices::Cut68, RefinementChoices::Pyramids49,
+   * RefinementChoices::Pyramids57, and RefinementChoices::Pyramids68) are
+   * refined isotropically.
    *
    * This is the equivalent of GeometryInfo::face_refinement_case().
    *
@@ -1798,6 +1813,69 @@ ReferenceCell<dim>::new_isotropic_child_face_lines(
       switch (this->kind)
         {
           case ReferenceCells::Tetrahedron:
+            if (refinement_choice.has_pyramid_children())
+              switch (refinement_choice.new_tetrahedron_line())
+                {
+                  case 0:
+                    {
+                      // pyramids with apex 6 and 8
+                      static constexpr ndarray<unsigned int, 13, 4>
+                        table_pyramids_68 = {{{{2, 3, 8, X}},
+                                              {{0, 9, 5, X}},
+                                              {{1, 6, 11, X}},
+                                              {{4, 10, 7, X}},
+                                              {{0, 7, 3, 11}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}}}};
+                      return table_pyramids_68;
+                    }
+                  case 1:
+                    {
+                      // pyramids with apex 5 and 7
+                      static constexpr ndarray<unsigned int, 13, 4>
+                        table_pyramids_57 = {{{{2, 3, 8, X}},
+                                              {{0, 9, 5, X}},
+                                              {{1, 6, 11, X}},
+                                              {{4, 10, 7, X}},
+                                              {{5, 6, 2, 10}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}}}};
+                      return table_pyramids_57;
+                    }
+                  case 2:
+                    {
+                      // pyramids with apex 4 and 9
+                      static constexpr ndarray<unsigned int, 13, 4>
+                        table_pyramids_49 = {{{{2, 3, 8, X}},
+                                              {{0, 9, 5, X}},
+                                              {{1, 6, 11, X}},
+                                              {{4, 10, 7, X}},
+                                              {{1, 4, 9, 8}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}},
+                                              {{X, X, X, X}}}};
+                      return table_pyramids_49;
+                    }
+                  default:
+                    DEAL_II_ASSERT_UNREACHABLE();
+                }
             switch (refinement_choice.new_tetrahedron_line())
               {
                 case 0:
@@ -1960,6 +2038,72 @@ ReferenceCell<dim>::new_isotropic_child_face_line_vertices(
       switch (this->kind)
         {
           case ReferenceCells::Tetrahedron:
+            if (refinement_choice.has_pyramid_children())
+              switch (refinement_choice.new_tetrahedron_line())
+                {
+                  case 0:
+                    {
+                      // pyramids with apex 6 and 8
+                      static constexpr ndarray<unsigned int, 13, 4, 2>
+                        table_pyramids_68 = {
+                          {{{{{6, 4}}, {{4, 7}}, {{7, 6}}, {{X, X}}}},
+                           {{{{4, 5}}, {{5, 8}}, {{8, 4}}, {{X, X}}}},
+                           {{{{5, 6}}, {{6, 9}}, {{9, 5}}, {{X, X}}}},
+                           {{{{7, 8}}, {{8, 9}}, {{9, 7}}, {{X, X}}}},
+                           {{{{4, 5}}, {{7, 9}}, {{4, 7}}, {{5, 9}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}}}};
+                      return table_pyramids_68;
+                    }
+                  case 1:
+                    {
+                      // pyramids with apex 5 and 7
+                      static constexpr ndarray<unsigned int, 13, 4, 2>
+                        table_pyramids_57 = {
+                          {{{{{6, 4}}, {{4, 7}}, {{7, 6}}, {{X, X}}}},
+                           {{{{4, 5}}, {{5, 8}}, {{8, 4}}, {{X, X}}}},
+                           {{{{5, 6}}, {{6, 9}}, {{9, 5}}, {{X, X}}}},
+                           {{{{7, 8}}, {{8, 9}}, {{9, 7}}, {{X, X}}}},
+                           {{{{4, 8}}, {{6, 9}}, {{4, 6}}, {{8, 9}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}}}};
+                      return table_pyramids_57;
+                    }
+                  case 2:
+                    {
+                      // pyramids with apex 4 and 9
+                      static constexpr ndarray<unsigned int, 13, 4, 2>
+                        table_pyramids_49 = {
+                          {{{{{6, 4}}, {{4, 7}}, {{7, 6}}, {{X, X}}}},
+                           {{{{4, 5}}, {{5, 8}}, {{8, 4}}, {{X, X}}}},
+                           {{{{5, 6}}, {{6, 9}}, {{9, 5}}, {{X, X}}}},
+                           {{{{7, 8}}, {{8, 9}}, {{9, 7}}, {{X, X}}}},
+                           {{{{5, 6}}, {{8, 7}}, {{5, 8}}, {{6, 7}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}},
+                           {{{{X, X}}, {{X, X}}, {{X, X}}, {{X, X}}}}}};
+                      return table_pyramids_49;
+                    }
+                  default:
+                    DEAL_II_ASSERT_UNREACHABLE();
+                }
             switch (refinement_choice.new_tetrahedron_line())
               {
                 case 0:
@@ -2132,6 +2276,60 @@ ReferenceCell<dim>::new_isotropic_child_cell_faces(
       switch (this->kind)
         {
           case ReferenceCells::Tetrahedron:
+            if (refinement_choice.has_pyramid_children())
+              switch (refinement_choice.new_tetrahedron_line())
+                {
+                  case 0:
+                    {
+                      // pyramids with apex 6 and 8
+                      static constexpr ndarray<unsigned int, 10, 6>
+                        table_pyramids_68 = {{{{5, 10, 13, 0, X, X}},
+                                              {{6, 9, 1, 18, X, X}},
+                                              {{7, 2, 14, 17, X, X}},
+                                              {{3, 11, 15, 19, X, X}},
+                                              {{4, 8, 16, 0, 2, X}},
+                                              {{4, 12, 20, 1, 3, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}}}};
+                      return table_pyramids_68;
+                    }
+                  case 1:
+                    {
+                      // pyramids with apex 5 and 7
+                      static constexpr ndarray<unsigned int, 10, 6>
+                        table_pyramids_57 = {{{{5, 10, 13, 0, X, X}},
+                                              {{6, 9, 1, 18, X, X}},
+                                              {{7, 2, 14, 17, X, X}},
+                                              {{3, 11, 15, 19, X, X}},
+                                              {{4, 1, 2, 8, 20, X}},
+                                              {{4, 0, 3, 12, 16, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}}}};
+                      return table_pyramids_57;
+                    }
+                  case 2:
+                    {
+                      // pyramids with apex 4 and 9
+                      static constexpr ndarray<unsigned int, 10, 6>
+                        table_pyramids_49 = {{{{5, 10, 13, 0, X, X}},
+                                              {{6, 9, 1, 18, X, X}},
+                                              {{7, 2, 14, 17, X, X}},
+                                              {{3, 11, 15, 19, X, X}},
+                                              {{4, 8, 12, 1, 0, X}},
+                                              {{4, 20, 16, 2, 3, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X}}}};
+                      return table_pyramids_49;
+                    }
+                  default:
+                    DEAL_II_ASSERT_UNREACHABLE();
+                }
             switch (refinement_choice.new_tetrahedron_line())
               {
                 case 0:
@@ -2289,6 +2487,60 @@ ReferenceCell<dim>::new_isotropic_child_cell_vertices(
       switch (this->kind)
         {
           case ReferenceCells::Tetrahedron:
+            if (refinement_choice.has_pyramid_children())
+              switch (refinement_choice.new_tetrahedron_line())
+                {
+                  case 0:
+                    {
+                      // pyramids with apex 6 and 8
+                      static constexpr ndarray<unsigned int, 10, 8>
+                        table_pyramids_68 = {{{{0, 4, 6, 7, X, X, X, X}},
+                                              {{4, 1, 5, 8, X, X, X, X}},
+                                              {{6, 5, 2, 9, X, X, X, X}},
+                                              {{7, 8, 9, 3, X, X, X, X}},
+                                              {{4, 7, 5, 9, 6, X, X, X}},
+                                              {{4, 5, 7, 9, 8, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}}}};
+                      return table_pyramids_68;
+                    }
+                  case 1:
+                    {
+                      // pyramids with apex 5 and 7
+                      static constexpr ndarray<unsigned int, 10, 8>
+                        table_pyramids_57 = {{{{0, 4, 6, 7, X, X, X, X}},
+                                              {{4, 1, 5, 8, X, X, X, X}},
+                                              {{6, 5, 2, 9, X, X, X, X}},
+                                              {{7, 8, 9, 3, X, X, X, X}},
+                                              {{4, 6, 8, 9, 5, X, X, X}},
+                                              {{4, 8, 6, 9, 7, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}}}};
+                      return table_pyramids_57;
+                    }
+                  case 2:
+                    {
+                      // pyramids with apex 4 and 9
+                      static constexpr ndarray<unsigned int, 10, 8>
+                        table_pyramids_49 = {{{{0, 4, 6, 7, X, X, X, X}},
+                                              {{4, 1, 5, 8, X, X, X, X}},
+                                              {{6, 5, 2, 9, X, X, X, X}},
+                                              {{7, 8, 9, 3, X, X, X, X}},
+                                              {{5, 8, 6, 7, 4, X, X, X}},
+                                              {{5, 6, 8, 7, 9, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}},
+                                              {{X, X, X, X, X, X, X, X}}}};
+                      return table_pyramids_49;
+                    }
+                  default:
+                    DEAL_II_ASSERT_UNREACHABLE();
+                }
             switch (refinement_choice.new_tetrahedron_line())
               {
                 case 0:
@@ -2951,6 +3203,9 @@ ReferenceCell<dim>::n_children(
                     "ReferenceCell."));
   if (refinement_choice == RefinementChoices::None<dim>)
     return 0;
+  // tetrahedra refined into four tetrahedra and two pyramids
+  if (refinement_choice.has_pyramid_children())
+    return 6;
   // simplices, wedges, and pyramids do not support anisotropic refinement
   if (refinement_choice == RefinementChoices::Isotropic<dim> ||
       !this->is_hyper_cube())

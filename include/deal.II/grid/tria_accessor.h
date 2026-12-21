@@ -3649,7 +3649,10 @@ public:
 
   /**
    * Set the IsotropicRefinementChoice of a cell to the one with the best aspect
-   * ratio.
+   * ratio. This is one of the choices that refine a tetrahedron into eight
+   * tetrahedra; the choices that create pyramids
+   * (IsotropicRefinementChoice::cut_tet_pyramids_68 etc.) are only used if set
+   * explicitly.
    */
   void
   set_refine_choice() const;
@@ -5826,6 +5829,25 @@ TriaAccessor<structdim, dim, spacedim>::n_children() const
          TriaAccessorExceptions::ExcDereferenceInvalidObject<TriaAccessor>(
            *this));
 
+  // Tetrahedra store their refinement choice (an IsotropicRefinementChoice)
+  // as refinement case. Those that create pyramids have six children, which
+  // ReferenceCell::n_children(RefinementCase) does not know about (for finite
+  // elements, it returns zero for them).
+  if constexpr (structdim == 3)
+    if (reference_cell() == ReferenceCells::Tetrahedron)
+      {
+        const auto refinement_choice =
+          static_cast<std::uint8_t>(refinement_case());
+        if (refinement_choice >=
+              static_cast<std::uint8_t>(
+                IsotropicRefinementChoice::cut_tet_pyramids_68) &&
+            refinement_choice <=
+              static_cast<std::uint8_t>(
+                IsotropicRefinementChoice::cut_tet_pyramids_49))
+          return reference_cell().n_children(RefinementChoice<3>(
+            static_cast<IsotropicRefinementChoice>(refinement_choice)));
+      }
+
   return reference_cell().n_children(refinement_case());
 }
 
@@ -7719,13 +7741,13 @@ CellAccessor<dim, spacedim>::set_refine_flag(
   if (refinement_case != RefinementCase<dim>::no_refinement &&
       this->tria->levels[this->level()]->refine_choice.size() != 0)
     {
+      // keep a valid choice (cut_tet_68 to cut_tet_pyramids_49) that was set
+      // before, otherwise use the best one
       const std::uint8_t choice = refine_choice();
-      if (choice !=
-            static_cast<std::uint8_t>(IsotropicRefinementChoice::cut_tet_68) &&
-          choice !=
-            static_cast<std::uint8_t>(IsotropicRefinementChoice::cut_tet_57) &&
-          choice !=
-            static_cast<std::uint8_t>(IsotropicRefinementChoice::cut_tet_49))
+      if (choice <
+            static_cast<std::uint8_t>(IsotropicRefinementChoice::cut_tet_68) ||
+          choice > static_cast<std::uint8_t>(
+                     IsotropicRefinementChoice::cut_tet_pyramids_49))
         set_refine_choice();
     }
 }

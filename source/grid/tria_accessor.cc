@@ -3441,18 +3441,30 @@ CellAccessor<dim, spacedim>::neighbor_child_on_subface(
             }
           else
             {
-              // All other cells are only refined isotropically, so the child
-              // of the neighbor at the subface follows from its reference
-              // cell. The subface is numbered as a child of the face, so only
-              // the orientation of the face in the neighbor matters.
+              // All other cells refine their faces isotropically, so the
+              // child of the neighbor at the subface follows from its
+              // reference cell (and, for tetrahedra, its refinement choice).
+              // The subface is numbered as a child of the face, so only the
+              // orientation of the face in the neighbor matters.
               const auto         neighbor = this->neighbor(face);
               const unsigned int neighbor_neighbor =
                 this->neighbor_of_neighbor(face);
+              // Tetrahedra can be refined in several ways, which they store
+              // as their refinement case (see IsotropicRefinementChoice).
+              RefinementChoice<dim> neighbor_refinement_choice =
+                RefinementChoices::Isotropic<dim>;
+              if constexpr (dim == 3)
+                if (neighbor->reference_cell() == ReferenceCells::Tetrahedron)
+                  neighbor_refinement_choice = RefinementChoice<dim>(
+                    static_cast<IsotropicRefinementChoice>(
+                      static_cast<std::uint8_t>(neighbor->refinement_case())));
               const auto neighbor_child =
                 neighbor->child(neighbor->reference_cell().child_cell_on_face(
                   neighbor_neighbor,
                   subface,
-                  neighbor->combined_face_orientation(neighbor_neighbor)));
+                  neighbor->combined_face_orientation(neighbor_neighbor),
+                  neighbor_refinement_choice,
+                  RefinementChoices::Isotropic<dim - 1>));
 
               // make sure that the neighbor child cell we have found shares
               // the desired subface (the children need not have the faces

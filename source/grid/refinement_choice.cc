@@ -41,6 +41,15 @@ RefinementChoice<dim>::RefinementChoice(const IsotropicRefinementChoice choice)
         case IsotropicRefinementChoice::cut_tet_68:
           *this = RefinementChoices::Cut68<3>;
           break;
+        case IsotropicRefinementChoice::cut_tet_pyramids_49:
+          *this = RefinementChoices::Pyramids49<3>;
+          break;
+        case IsotropicRefinementChoice::cut_tet_pyramids_57:
+          *this = RefinementChoices::Pyramids57<3>;
+          break;
+        case IsotropicRefinementChoice::cut_tet_pyramids_68:
+          *this = RefinementChoices::Pyramids68<3>;
+          break;
         default:
           DEAL_II_NOT_IMPLEMENTED();
       }
@@ -61,6 +70,12 @@ operator IsotropicRefinementChoice() const
         return IsotropicRefinementChoice::cut_tet_57;
       if (*this == RefinementChoices::Cut68<3>)
         return IsotropicRefinementChoice::cut_tet_68;
+      if (*this == RefinementChoices::Pyramids49<3>)
+        return IsotropicRefinementChoice::cut_tet_pyramids_49;
+      if (*this == RefinementChoices::Pyramids57<3>)
+        return IsotropicRefinementChoice::cut_tet_pyramids_57;
+      if (*this == RefinementChoices::Pyramids68<3>)
+        return IsotropicRefinementChoice::cut_tet_pyramids_68;
     }
 
   DEAL_II_NOT_IMPLEMENTED();
@@ -139,6 +154,12 @@ RefinementChoice<dim>::to_string() const
           return "Cut57";
         case RefinementChoices::Cut68<3>:
           return "Cut68";
+        case RefinementChoices::Pyramids49<3>:
+          return "Pyramids49";
+        case RefinementChoices::Pyramids57<3>:
+          return "Pyramids57";
+        case RefinementChoices::Pyramids68<3>:
+          return "Pyramids68";
         default:
           DEAL_II_ASSERT_UNREACHABLE();
           return "";

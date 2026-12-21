@@ -65,6 +65,24 @@ enum class IsotropicRefinementChoice : std::uint8_t
    * the average of vertices 2 and 3 (vertex 9).
    */
   cut_tet_49 = 3,
+  /**
+   * Refine into four tetrahedra at the vertices and two pyramids, whose apexes
+   * are the average of vertices 0 and 2 (vertex 6) and the average of vertices
+   * 1 and 3 (vertex 8). See RefinementChoices::Pyramids68.
+   */
+  cut_tet_pyramids_68 = 4,
+  /**
+   * Refine into four tetrahedra at the vertices and two pyramids, whose apexes
+   * are the average of vertices 1 and 2 (vertex 5) and the average of vertices
+   * 0 and 3 (vertex 7). See RefinementChoices::Pyramids57.
+   */
+  cut_tet_pyramids_57 = 5,
+  /**
+   * Refine into four tetrahedra at the vertices and two pyramids, whose apexes
+   * are the average of vertices 0 and 1 (vertex 4) and the average of vertices
+   * 2 and 3 (vertex 9). See RefinementChoices::Pyramids49.
+   */
+  cut_tet_pyramids_49 = 6,
 };
 
 
@@ -229,12 +247,24 @@ public:
   is_tetrahedral() const;
 
   /**
-   * Return the internal line for tetrahedral refinement. This function may only
-   * be called when `*this` is one of RefinementChoices::Cut49<3>,
-   * RefinementChoices::Cut57<3>, or RefinementChoices::Cut68<3>.
+   * Return the internal line for tetrahedral refinement: 0 for the line
+   * (6, 8), 1 for (5, 7), and 2 for (4, 9). This function may only be called
+   * when is_tetrahedral() is true. For RefinementChoices::Pyramids49<3>,
+   * RefinementChoices::Pyramids57<3>, and RefinementChoices::Pyramids68<3> the
+   * line is not created, but its end points are the apexes of the two pyramid
+   * children.
    */
   constexpr unsigned int
   new_tetrahedron_line() const;
+
+  /**
+   * Return whether or not the present object is one of the tetrahedral
+   * RefinementChoices that create pyramids, i.e.,
+   * RefinementChoices::Pyramids49<3>, RefinementChoices::Pyramids57<3>, or
+   * RefinementChoices::Pyramids68<3>.
+   */
+  constexpr bool
+  has_pyramid_children() const;
 
 private:
   /**
@@ -293,7 +323,7 @@ inline constexpr RefinementChoice<dim>::RefinementChoice(
            ExcMessage("The only valid RefinementChoices in 2d are None, "
                       "CutX, CutY, and Isotropic."));
   else if constexpr (dim == 3)
-    Assert(kind <= isotropic_kind || (8 <= kind && kind <= 10),
+    Assert(kind <= isotropic_kind || (8 <= kind && kind <= 13),
            ExcMessage("This RefinementChoice isn't implemented in 3d."));
 }
 
@@ -413,6 +443,44 @@ namespace RefinementChoices
   template <int dim>
   constexpr RefinementChoice<dim> Cut68 =
     internal::make_refinement_choice_from_int<dim>(10);
+
+  /**
+   * Refine a tetrahedron into four tetrahedra at its vertices and two
+   * pyramids.
+   *
+   * The two pyramids split the octahedron in the middle of the tetrahedron
+   * that the other choices split into four tetrahedra around the line (4, 9).
+   * Their apexes are the average of vertices 0 and 1 (vertex 4) and the
+   * average of vertices 2 and 3 (vertex 9), and their common base is the
+   * quadrilateral of the other four edge midpoints. Children 0 to 3 are the
+   * same tetrahedra as for the other choices, children 4 and 5 are the
+   * pyramids with apex 4 and 9, respectively.
+   *
+   * This is the refinement of tetrahedra in the pyramid scheme of t8code. It
+   * is never chosen by default (see CellAccessor::set_refine_choice()) and is
+   * not listed by ReferenceCell::refinement_choices().
+   */
+  template <int dim>
+  constexpr RefinementChoice<dim> Pyramids49 =
+    internal::make_refinement_choice_from_int<dim>(11);
+
+  /**
+   * Same as RefinementChoices::Pyramids49, but the apexes of the pyramids are
+   * the average of vertices 1 and 2 (vertex 5) and the average of vertices 0
+   * and 3 (vertex 7).
+   */
+  template <int dim>
+  constexpr RefinementChoice<dim> Pyramids57 =
+    internal::make_refinement_choice_from_int<dim>(12);
+
+  /**
+   * Same as RefinementChoices::Pyramids49, but the apexes of the pyramids are
+   * the average of vertices 0 and 2 (vertex 6) and the average of vertices 1
+   * and 3 (vertex 8).
+   */
+  template <int dim>
+  constexpr RefinementChoice<dim> Pyramids68 =
+    internal::make_refinement_choice_from_int<dim>(13);
 } // namespace RefinementChoices
 
 
@@ -569,10 +637,27 @@ RefinementChoice<dim>::new_tetrahedron_line() const
         return 1;
       case RefinementChoices::Cut68<3>:
         return 0;
+      case RefinementChoices::Pyramids49<3>:
+        return 2;
+      case RefinementChoices::Pyramids57<3>:
+        return 1;
+      case RefinementChoices::Pyramids68<3>:
+        return 0;
       default:
         DEAL_II_NOT_IMPLEMENTED();
         return numbers::invalid_unsigned_int;
     }
+}
+
+
+
+template <int dim>
+inline constexpr bool
+RefinementChoice<dim>::has_pyramid_children() const
+{
+  return dim == 3 && (this->kind == RefinementChoices::Pyramids49<3> ||
+                      this->kind == RefinementChoices::Pyramids57<3> ||
+                      this->kind == RefinementChoices::Pyramids68<3>);
 }
 
 
