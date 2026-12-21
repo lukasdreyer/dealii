@@ -1,0 +1,19 @@
+
+DEAL:tetrahedra::Tet -> Tet: 0 errors of 168
+DEAL:wedges::Wedge -> Wedge: 0 errors of 156
+DEAL:hexahedra and wedges::Hex -> Hex: 0 errors of 20
+DEAL:hexahedra and wedges::Hex -> Wedge: 0 errors of 48
+DEAL:hexahedra and wedges::Wedge -> Hex: 0 errors of 48
+DEAL:hexahedra and wedges::Wedge -> Wedge: 0 errors of 80
+DEAL:wedges below tetrahedra::Tet -> Tet: 0 errors of 168
+DEAL:wedges below tetrahedra::Tet -> Wedge: 0 errors of 12
+DEAL:wedges below tetrahedra::Wedge -> Tet: 0 errors of 24
+DEAL:wedges below tetrahedra::Wedge -> Wedge: 0 errors of 40
+DEAL:pyramid mesh 0::Pyramid -> Pyramid: 0 errors of 224
+DEAL:pyramid mesh 1::Hex -> Pyramid: 0 errors of 12
+DEAL:pyramid mesh 1::Pyramid -> Hex: 0 errors of 12
+DEAL:pyramid mesh 1::Pyramid -> Pyramid: 0 errors of 96
+DEAL:pyramid mesh 2::Pyramid -> Pyramid: 0 errors of 68
+DEAL:pyramid mesh 2::Pyramid -> Tet: 0 errors of 4
+DEAL:pyramid mesh 2::Tet -> Pyramid: 0 errors of 4
+DEAL:pyramid mesh 2::Tet -> Tet: 0 errors of 104

@@ -3090,7 +3090,12 @@ CellAccessor<dim, spacedim>::neighbor_child_on_subface(
 
       case 3:
         {
-          if (this->reference_cell() == ReferenceCells::Hexahedron)
+          // The code for hexahedra uses the (possibly anisotropic) refinement
+          // case of the neighbor, so it needs a hexahedron on the other side
+          // of the face. It does not depend on the present cell, whose face is
+          // then a quadrilateral (e.g., of a wedge or pyramid).
+          if (this->neighbor(face)->reference_cell() ==
+              ReferenceCells::Hexahedron)
             {
               // this function returns the neighbor's
               // child on a given face and
@@ -3434,10 +3439,36 @@ CellAccessor<dim, spacedim>::neighbor_child_on_subface(
 
               return neighbor_child;
             }
+          else
+            {
+              // All other cells are only refined isotropically, so the child
+              // of the neighbor at the subface follows from its reference
+              // cell. The subface is numbered as a child of the face, so only
+              // the orientation of the face in the neighbor matters.
+              const auto         neighbor = this->neighbor(face);
+              const unsigned int neighbor_neighbor =
+                this->neighbor_of_neighbor(face);
+              const auto neighbor_child =
+                neighbor->child(neighbor->reference_cell().child_cell_on_face(
+                  neighbor_neighbor,
+                  subface,
+                  neighbor->combined_face_orientation(neighbor_neighbor)));
 
-          // if no reference cell type matches
-          DEAL_II_NOT_IMPLEMENTED();
-          return TriaIterator<CellAccessor<dim, spacedim>>();
+              // make sure that the neighbor child cell we have found shares
+              // the desired subface (the children need not have the faces
+              // numbered like the parent, e.g. for tetrahedra)
+              if constexpr (running_in_debug_mode())
+                {
+                  bool found = false;
+                  for (const unsigned int f : neighbor_child->face_indices())
+                    if (neighbor_child->face(f) ==
+                        this->face(face)->child(subface))
+                      found = true;
+                  Assert(found, ExcInternalError());
+                }
+
+              return neighbor_child;
+            }
         }
 
       default:
