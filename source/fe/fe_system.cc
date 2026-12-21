@@ -2116,12 +2116,19 @@ FESystem<dim, spacedim>::get_face_interpolation_matrix(
   FullMatrix<double>                 &interpolation_matrix,
   const unsigned int                  face_no) const
 {
+  // the face of the source element with the shape of our face: the face
+  // numbers of the two elements differ at an interface between different
+  // reference cells (e.g., a hexahedron and a wedge)
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(x_source_fe, this->reference_cell(), face_no);
+
   Assert(interpolation_matrix.n() == this->n_dofs_per_face(face_no),
          ExcDimensionMismatch(interpolation_matrix.n(),
                               this->n_dofs_per_face(face_no)));
-  Assert(interpolation_matrix.m() == x_source_fe.n_dofs_per_face(face_no),
+  Assert(interpolation_matrix.m() ==
+           x_source_fe.n_dofs_per_face(source_face_no),
          ExcDimensionMismatch(interpolation_matrix.m(),
-                              x_source_fe.n_dofs_per_face(face_no)));
+                              x_source_fe.n_dofs_per_face(source_face_no)));
 
   // since dofs for each base are independent, we only have to stack things up
   // from base element to base element
@@ -2157,7 +2164,8 @@ FESystem<dim, spacedim>::get_face_interpolation_matrix(
                  ExcNotImplemented());
 
           // get the interpolation from the bases
-          base_to_base_interpolation.reinit(base_other.n_dofs_per_face(face_no),
+          base_to_base_interpolation.reinit(base_other.n_dofs_per_face(
+                                              source_face_no),
                                             base.n_dofs_per_face(face_no));
           base.get_face_interpolation_matrix(base_other,
                                              base_to_base_interpolation,
@@ -2170,13 +2178,15 @@ FESystem<dim, spacedim>::get_face_interpolation_matrix(
             if (this->face_system_to_base_index(i, face_no).first ==
                 std::make_pair(base_index, multiplicity))
               for (unsigned int j = 0;
-                   j < fe_other_system->n_dofs_per_face(face_no);
+                   j < fe_other_system->n_dofs_per_face(source_face_no);
                    ++j)
-                if (fe_other_system->face_system_to_base_index(j, face_no)
+                if (fe_other_system
+                      ->face_system_to_base_index(j, source_face_no)
                       .first ==
                     std::make_pair(base_index_other, multiplicity_other))
                   interpolation_matrix(j, i) = base_to_base_interpolation(
-                    fe_other_system->face_system_to_base_index(j, face_no)
+                    fe_other_system
+                      ->face_system_to_base_index(j, source_face_no)
                       .second,
                     this->face_system_to_base_index(i, face_no).second);
 
@@ -2238,12 +2248,19 @@ FESystem<dim, spacedim>::get_subface_interpolation_matrix(
       (dynamic_cast<const FESystem<dim, spacedim> *>(&x_source_fe) != nullptr),
     (typename FiniteElement<dim, spacedim>::ExcInterpolationNotImplemented()));
 
+  // the face of the source element with the shape of our face: the face
+  // numbers of the two elements differ at an interface between different
+  // reference cells (e.g., a hexahedron and a wedge)
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(x_source_fe, this->reference_cell(), face_no);
+
   Assert(interpolation_matrix.n() == this->n_dofs_per_face(face_no),
          ExcDimensionMismatch(interpolation_matrix.n(),
                               this->n_dofs_per_face(face_no)));
-  Assert(interpolation_matrix.m() == x_source_fe.n_dofs_per_face(face_no),
+  Assert(interpolation_matrix.m() ==
+           x_source_fe.n_dofs_per_face(source_face_no),
          ExcDimensionMismatch(interpolation_matrix.m(),
-                              x_source_fe.n_dofs_per_face(face_no)));
+                              x_source_fe.n_dofs_per_face(source_face_no)));
 
   // since dofs for each base are independent, we only have to stack things up
   // from base element to base element
@@ -2280,7 +2297,8 @@ FESystem<dim, spacedim>::get_subface_interpolation_matrix(
                  ExcNotImplemented());
 
           // get the interpolation from the bases
-          base_to_base_interpolation.reinit(base_other.n_dofs_per_face(face_no),
+          base_to_base_interpolation.reinit(base_other.n_dofs_per_face(
+                                              source_face_no),
                                             base.n_dofs_per_face(face_no));
           base.get_subface_interpolation_matrix(base_other,
                                                 subface,
@@ -2294,13 +2312,15 @@ FESystem<dim, spacedim>::get_subface_interpolation_matrix(
             if (this->face_system_to_base_index(i, face_no).first ==
                 std::make_pair(base_index, multiplicity))
               for (unsigned int j = 0;
-                   j < fe_other_system->n_dofs_per_face(face_no);
+                   j < fe_other_system->n_dofs_per_face(source_face_no);
                    ++j)
-                if (fe_other_system->face_system_to_base_index(j, face_no)
+                if (fe_other_system
+                      ->face_system_to_base_index(j, source_face_no)
                       .first ==
                     std::make_pair(base_index_other, multiplicity_other))
                   interpolation_matrix(j, i) = base_to_base_interpolation(
-                    fe_other_system->face_system_to_base_index(j, face_no)
+                    fe_other_system
+                      ->face_system_to_base_index(j, source_face_no)
                       .second,
                     this->face_system_to_base_index(i, face_no).second);
 
@@ -2381,6 +2401,16 @@ FESystem<dim, spacedim>::hp_object_dof_identities(
 
       std::vector<std::pair<unsigned int, unsigned int>> identities;
 
+      // on meshes with several reference cells, the face of the other
+      // element that matches the face face_no of this one can have another
+      // number, and the number of DoFs per quad can be different on faces of
+      // other shapes
+      const unsigned int face_no_other =
+        (structdim == 2 ? FETools::face_with_same_shape(fe_other,
+                                                        this->reference_cell(),
+                                                        face_no) :
+                          0);
+
       while (true)
         {
           const FiniteElement<dim, spacedim> &base = base_element(base_index),
@@ -2415,9 +2445,9 @@ FESystem<dim, spacedim>::hp_object_dof_identities(
                                     base_identity.second + dof_offset_other);
 
           // record the dofs treated above as already taken care of
-          dof_offset += base.template n_dofs_per_object<structdim>();
+          dof_offset += base.template n_dofs_per_object<structdim>(face_no);
           dof_offset_other +=
-            base_other.template n_dofs_per_object<structdim>();
+            base_other.template n_dofs_per_object<structdim>(face_no_other);
 
           // advance to the next base element for this and the other
           // fe_system; see if we can simply advance the multiplicity by one,
