@@ -1,0 +1,5 @@
+Fixed: DoFTools::extract_hanging_node_dofs() now works with
+hp::FECollection objects, for triangular faces, and does not add the DoF on
+the midpoint of a refined face whose children are all artificial.
+<br>
+(Lukas Dreyer, 2026/12/21)
