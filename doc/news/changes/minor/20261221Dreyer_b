@@ -1,0 +1,5 @@
+New: ReferenceCell::equivalent_refinement_choice() now supports tetrahedra, so
+that FESubfaceValues can be used on tetrahedra. A new overload with a face number
+also supports wedges and pyramids.
+<br>
+(Lukas Dreyer, 2026/12/21)

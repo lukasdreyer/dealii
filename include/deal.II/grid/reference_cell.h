@@ -402,9 +402,27 @@ public:
    *
    * @note In 3d, for backwards compatibility, we treat
    * internal::SubfaceCase::case_none as internal::SubfaceCase::case_isotropic.
+   *
+   * @note In 3d, this function is implemented for hexahedra and tetrahedra,
+   * whose faces all have the same shape. Use the overload with a face number
+   * for wedges and pyramids.
    */
   std::pair<unsigned int, RefinementChoice<dim - 1>>
   equivalent_refinement_choice(
+    const types::geometric_orientation combined_face_orientation,
+    const internal::SubfaceCase<dim>   subface_case,
+    const unsigned int                 subface_no) const;
+
+  /**
+   * Same as above, for the face @p face_no of the current reference cell.
+   * This variant also supports wedges and pyramids, whose faces are
+   * quadrilaterals and triangles: the result only depends on the shape of the
+   * face, so quadrilateral faces are treated like the faces of a hexahedron
+   * and triangular faces like those of a tetrahedron.
+   */
+  std::pair<unsigned int, RefinementChoice<dim - 1>>
+  equivalent_refinement_choice(
+    const unsigned int                 face_no,
     const types::geometric_orientation combined_face_orientation,
     const internal::SubfaceCase<dim>   subface_case,
     const unsigned int                 subface_no) const;

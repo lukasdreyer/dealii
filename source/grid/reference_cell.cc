@@ -519,6 +519,34 @@ ReferenceCell<dim>::equivalent_refinement_choice(
     }
   else if constexpr (dim == 3)
     {
+      if (*this == ReferenceCells::Tetrahedron)
+        {
+          // Triangles are only refined isotropically, so only the subface
+          // number has to be adjusted for the orientation of the face, in the
+          // same way as in child_cell_on_face(): the corner children are
+          // numbered like the vertices of the face, so the subface of the face
+          // in its own numbering is the one at the vertex given by the inverse
+          // permutation of the vertices. The inverse and the permutation
+          // itself only differ for the rotations. The middle child stays.
+          Assert(subface_case == internal::SubfaceCase<dim>::case_none ||
+                   subface_case == internal::SubfaceCase<dim>::case_isotropic,
+                 ExcNotImplemented());
+          AssertIndexRange(combined_face_orientation, n_face_orientations(0));
+          AssertIndexRange(subface_no,
+                           face_reference_cell(0).n_isotropic_children());
+
+          const unsigned int final_subface_no =
+            subface_no < 3 ?
+              standard_to_real_face_vertex(
+                subface_no,
+                0,
+                ReferenceCells::Triangle.get_inverse_combined_orientation(
+                  combined_face_orientation)) :
+              subface_no;
+          return std::make_pair(final_subface_no,
+                                RefinementChoices::Isotropic<dim - 1>);
+        }
+
       Assert(*this == ReferenceCells::Hexahedron, ExcNotImplemented());
 
       static const RefinementCase<dim - 1>
@@ -649,6 +677,37 @@ ReferenceCell<dim>::equivalent_refinement_choice(
       DEAL_II_NOT_IMPLEMENTED();
       return {};
     }
+}
+
+
+
+template <int dim>
+std::pair<unsigned int, RefinementChoice<dim - 1>>
+ReferenceCell<dim>::equivalent_refinement_choice(
+  const unsigned int                 face_no,
+  const types::geometric_orientation combined_face_orientation,
+  const internal::SubfaceCase<dim>   subface_case,
+  const unsigned int                 subface_no) const
+{
+  AssertIndexRange(face_no, n_faces());
+
+  // The result only depends on the shape of the face: treat quadrilateral
+  // faces of wedges and pyramids like the faces of a hexahedron and their
+  // triangular faces like the faces of a tetrahedron.
+  if constexpr (dim == 3)
+    if (*this == ReferenceCells::Wedge || *this == ReferenceCells::Pyramid)
+      {
+        const ReferenceCell<dim> cell_with_same_faces =
+          face_reference_cell(face_no) == ReferenceCells::Quadrilateral ?
+            ReferenceCells::Hexahedron :
+            ReferenceCells::Tetrahedron;
+        return cell_with_same_faces.equivalent_refinement_choice(
+          combined_face_orientation, subface_case, subface_no);
+      }
+
+  return equivalent_refinement_choice(combined_face_orientation,
+                                      subface_case,
+                                      subface_no);
 }
 
 
