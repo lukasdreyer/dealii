@@ -1,0 +1,7 @@
+
+DEAL:0::serial: 7584 active cells, choice 1: 66 cells, choice 2: 442 cells, choice 3: 548 cells
+DEAL:0::copy: 7052 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+
+DEAL:1::serial: 7584 active cells, choice 1: 66 cells, choice 2: 442 cells, choice 3: 548 cells
+DEAL:1::copy: 7189 cells checked, 0 with wrong vertices, 0 with a wrong refinement choice
+

@@ -766,6 +766,13 @@ namespace TriangulationDescription
 
                 cell_info.material_id = cell->material_id();
 
+                // save the refinement choice of tetrahedra, which they store
+                // as their refinement case
+                if (dim == 3 && cell->has_children() &&
+                    cell->reference_cell() == ReferenceCells::Tetrahedron)
+                  cell_info.refinement_choice =
+                    static_cast<std::uint8_t>(cell->refinement_case());
+
                 // save manifold id
                 {
                   // ... of cell

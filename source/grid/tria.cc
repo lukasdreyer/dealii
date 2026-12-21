@@ -14361,6 +14361,11 @@ void Triangulation<dim, spacedim>::create_triangulation(
               }
 
             cell->set_manifold_id(cell_info->manifold_id);
+
+            // the refinement choice of tetrahedra, used by set_refine_flag()
+            // below (zero means the default choice)
+            if (cell_info->refinement_choice != 0)
+              cell->set_refine_choice(cell_info->refinement_choice);
           }
       }
 

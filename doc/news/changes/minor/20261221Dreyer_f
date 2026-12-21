@@ -1,0 +1,7 @@
+Fixed: TriangulationDescription::CellData now stores the refinement choice of
+refined tetrahedra, and Triangulation::create_triangulation() uses it. Before,
+a parallel::fullydistributed::Triangulation created from a description refined
+all tetrahedra with the default choice, which did not match the triangulation
+the description was created from if other choices had been used.
+<br>
+(Lukas Dreyer, 2026/12/21)

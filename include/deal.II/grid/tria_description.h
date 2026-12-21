@@ -162,6 +162,17 @@ namespace TriangulationDescription
     std_cxx26::inplace_vector<std::pair<unsigned int, types::boundary_id>,
                               ReferenceCells::max_n_faces<dim>()>
       boundary_ids;
+
+    /**
+     * For a tetrahedron that has children, the IsotropicRefinementChoice with
+     * which it was refined (i.e., which of the possible ways to refine a
+     * tetrahedron was used). Triangulation::create_triangulation() refines the
+     * cell in the same way. Zero for all other cells, in which case the
+     * default choice is used.
+     *
+     * @note Only used for 3d.
+     */
+    std::uint8_t refinement_choice;
   };
 
 
@@ -494,6 +505,7 @@ namespace TriangulationDescription
     , level_subdomain_id(numbers::invalid_subdomain_id)
     , material_id(0)
     , manifold_id(numbers::flat_manifold_id)
+    , refinement_choice(0)
   {
     std::fill(id.begin(), id.end(), numbers::invalid_unsigned_int);
     std::fill(manifold_line_ids.begin(),
@@ -521,6 +533,7 @@ namespace TriangulationDescription
     if (dim >= 3)
       ar & manifold_quad_ids;
     ar & boundary_ids;
+    ar & refinement_choice;
   }
 
 
@@ -560,6 +573,8 @@ namespace TriangulationDescription
     if (dim >= 3 && this->manifold_quad_ids != other.manifold_quad_ids)
       return false;
     if (this->boundary_ids != other.boundary_ids)
+      return false;
+    if (this->refinement_choice != other.refinement_choice)
       return false;
 
     return true;
