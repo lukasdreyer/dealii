@@ -1,0 +1,3 @@
+New: GridIn::read_msh() can now read wedges (prisms) and pyramids.
+<br>
+(Lukas Dreyer, 2026/12/21)
