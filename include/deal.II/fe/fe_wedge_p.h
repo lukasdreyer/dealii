@@ -15,6 +15,7 @@
 
 #include <deal.II/base/config.h>
 
+#include <deal.II/base/mutex.h>
 #include <deal.II/base/polynomials_wedge.h>
 
 #include <deal.II/fe/fe_poly.h>
@@ -89,6 +90,50 @@ public:
    */
   virtual bool
   hp_constraints_are_implemented() const override;
+
+  /**
+   * @copydoc dealii::FiniteElement::get_prolongation_matrix()
+   *
+   * Only isotropic refinement into eight wedges is implemented. The matrices
+   * interpolate in the support points of the child, and are computed upon
+   * the first request.
+   */
+  virtual const FullMatrix<double> &
+  get_prolongation_matrix(
+    const unsigned int         child,
+    const RefinementCase<dim> &refinement_case =
+      RefinementCase<dim>::isotropic_refinement) const override;
+
+  /**
+   * @copydoc dealii::FiniteElement::get_restriction_matrix()
+   *
+   * Only isotropic refinement into eight wedges is implemented. Every
+   * support point of the parent takes its value from the first child that
+   * contains it.
+   */
+  virtual const FullMatrix<double> &
+  get_restriction_matrix(
+    const unsigned int         child,
+    const RefinementCase<dim> &refinement_case =
+      RefinementCase<dim>::isotropic_refinement) const override;
+
+private:
+  /**
+   * Compute the prolongation and restriction matrices for isotropic
+   * refinement, if not done yet.
+   */
+  void
+  initialize_transfer_matrices() const;
+
+  /**
+   * Mutex protecting the initialization of the transfer matrices.
+   */
+  mutable Threads::Mutex transfer_matrix_mutex;
+
+  /**
+   * Whether initialize_transfer_matrices() has computed the matrices.
+   */
+  mutable bool transfer_matrices_initialized = false;
 };
 
 /**

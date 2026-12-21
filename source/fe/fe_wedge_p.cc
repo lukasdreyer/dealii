@@ -24,6 +24,11 @@
 #include <deal.II/fe/fe_tools.h>
 #include <deal.II/fe/fe_wedge_p.h>
 
+#include <deal.II/grid/grid_generator.h>
+#include <deal.II/grid/tria.h>
+
+#include <algorithm>
+
 DEAL_II_NAMESPACE_OPEN
 
 namespace
@@ -344,6 +349,141 @@ bool
 FE_WedgePoly<dim, spacedim>::hp_constraints_are_implemented() const
 {
   return true;
+}
+
+
+
+template <int dim, int spacedim>
+void
+FE_WedgePoly<dim, spacedim>::initialize_transfer_matrices() const
+{
+  if constexpr (dim != 3)
+    {
+      DEAL_II_NOT_IMPLEMENTED();
+    }
+  else
+    {
+      const unsigned int ref_case = RefinementCase<dim>::isotropic_refinement;
+      const unsigned int n_dofs   = this->n_dofs_per_cell();
+
+      std::lock_guard<std::mutex> lock(transfer_matrix_mutex);
+      if (transfer_matrices_initialized)
+        return;
+
+      AssertDimension(this->unit_support_points.size(), n_dofs);
+      const ReferenceCell<dim> reference_cell = this->reference_cell();
+
+      // The children of the isotropic refinement of the reference wedge are
+      // affine images of it, x = v_0 + A xi, with the vertices v_k of the
+      // child.
+      Triangulation<dim> tria;
+      GridGenerator::reference_cell(tria, reference_cell);
+      tria.refine_global(1);
+      const auto parent = tria.begin(0);
+      AssertDimension(parent->n_children(),
+                      reference_cell.n_isotropic_children());
+
+      std::vector<FullMatrix<double>> prolongation(parent->n_children(),
+                                                   FullMatrix<double>(n_dofs,
+                                                                      n_dofs));
+      std::vector<FullMatrix<double>> restriction(parent->n_children(),
+                                                  FullMatrix<double>(n_dofs,
+                                                                     n_dofs));
+      std::vector<bool>               parent_point_done(n_dofs, false);
+      const double                    eps = 1e-12;
+
+      for (unsigned int c = 0; c < parent->n_children(); ++c)
+        {
+          const auto   child = parent->child(c);
+          Tensor<2, 3> A;
+          for (unsigned int d = 0; d < 3; ++d)
+            for (unsigned int e = 0; e < 3; ++e)
+              A[e][d] = child->vertex(d + 1)[e] - child->vertex(0)[e];
+          const Tensor<2, 3> A_inverse = invert(A);
+          const auto         to_parent = [&](const Point<dim> &xi) {
+            return Point<dim>(child->vertex(0) + A * xi);
+          };
+          for (const unsigned int v : reference_cell.vertex_indices())
+            Assert(to_parent(reference_cell.vertex(v))
+                       .distance(child->vertex(v)) < eps,
+                   ExcInternalError());
+
+          // a child DoF is the value of the parent function at its support
+          // point
+          for (unsigned int i = 0; i < n_dofs; ++i)
+            {
+              const Point<dim> x = to_parent(this->unit_support_points[i]);
+              for (unsigned int j = 0; j < n_dofs; ++j)
+                {
+                  const double value    = this->shape_value(j, x);
+                  prolongation[c](i, j) = std::abs(value) < eps ? 0. : value;
+                }
+            }
+
+          // a parent DoF is the value of the function on the first child that
+          // contains its support point
+          for (unsigned int i = 0; i < n_dofs; ++i)
+            if (!parent_point_done[i])
+              {
+                const Point<dim> xi(A_inverse * (this->unit_support_points[i] -
+                                                 child->vertex(0)));
+                if (reference_cell.contains_point(xi, eps))
+                  {
+                    parent_point_done[i] = true;
+                    for (unsigned int j = 0; j < n_dofs; ++j)
+                      {
+                        const double value = this->shape_value(j, xi);
+                        restriction[c](i, j) =
+                          std::abs(value) < eps ? 0. : value;
+                      }
+                  }
+              }
+        }
+      Assert(std::all_of(parent_point_done.begin(),
+                         parent_point_done.end(),
+                         [](const bool done) { return done; }),
+             ExcInternalError());
+
+      auto &this_nonconst = const_cast<FE_WedgePoly<dim, spacedim> &>(*this);
+      for (unsigned int c = 0; c < parent->n_children(); ++c)
+        {
+          this_nonconst.restriction[ref_case - 1][c] =
+            std::move(restriction[c]);
+          this_nonconst.prolongation[ref_case - 1][c] =
+            std::move(prolongation[c]);
+        }
+      transfer_matrices_initialized = true;
+    }
+}
+
+
+
+template <int dim, int spacedim>
+const FullMatrix<double> &
+FE_WedgePoly<dim, spacedim>::get_prolongation_matrix(
+  const unsigned int         child,
+  const RefinementCase<dim> &refinement_case) const
+{
+  Assert(refinement_case == RefinementCase<dim>::isotropic_refinement,
+         ExcNotImplemented());
+  AssertIndexRange(child, this->reference_cell().n_isotropic_children());
+  initialize_transfer_matrices();
+  return this->prolongation[refinement_case - 1][child];
+}
+
+
+
+template <int dim, int spacedim>
+const FullMatrix<double> &
+FE_WedgePoly<dim, spacedim>::get_restriction_matrix(
+  const unsigned int         child,
+  const RefinementCase<dim> &refinement_case) const
+{
+  Assert(refinement_case == RefinementCase<dim>::isotropic_refinement,
+         ExcNotImplemented());
+  AssertIndexRange(child, this->reference_cell().n_isotropic_children());
+  initialize_transfer_matrices();
+  return this->restriction[refinement_case - 1][child];
 }
 
 
