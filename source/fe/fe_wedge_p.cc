@@ -193,6 +193,20 @@ FE_WedgePoly<dim, spacedim>::
 
 
 template <int dim, int spacedim>
+unsigned int
+FE_WedgePoly<dim, spacedim>::face_to_cell_index(
+  const unsigned int                 face_dof_index,
+  const unsigned int                 face,
+  const types::geometric_orientation combined_orientation) const
+{
+  return FETools::face_to_cell_index(*this,
+                                     face_dof_index,
+                                     face,
+                                     combined_orientation);
+}
+
+
+template <int dim, int spacedim>
 FE_WedgeP<dim, spacedim>::FE_WedgeP(const unsigned int degree)
   : FE_WedgePoly<dim, spacedim>(degree,
                                 get_dpo_vector_fe_wedge_p(degree),

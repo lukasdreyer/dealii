@@ -1,0 +1,14 @@
+
+DEAL:hex+wedge::degree 1: 12 cells, 27 DoFs, with non-standard face orientations, 144 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:wedge+tet::degree 1: 32 cells, 27 DoFs, with non-standard face orientations, 144 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:hex+wedge::degree 2: 12 cells, 125 DoFs, with non-standard face orientations, 312 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:wedge+tet::degree 2: 32 cells, 125 DoFs, with non-standard face orientations, 312 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 0::degree 1: 48 cells, 35 DoFs, with non-standard face orientations, 768 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 1::degree 1: 28 cells, 31 DoFs, with non-standard face orientations, 384 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 2::degree 1: 52 cells, 31 DoFs, with non-standard face orientations, 320 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 0::degree 2: 48 cells, 189 DoFs, with non-standard face orientations, 1584 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 1::degree 2: 28 cells, 157 DoFs, with non-standard face orientations, 792 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 2::degree 2: 52 cells, 157 DoFs, with non-standard face orientations, 660 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 0::degree 3: 48 cells, 559 DoFs, with non-standard face orientations, 2688 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 1::degree 3: 28 cells, 451 DoFs, with non-standard face orientations, 1344 face DoFs checked, wrong indices: 0, wrong support points: 0
+DEAL:pyramid mesh 2::degree 3: 52 cells, 451 DoFs, with non-standard face orientations, 1120 face DoFs checked, wrong indices: 0, wrong support points: 0

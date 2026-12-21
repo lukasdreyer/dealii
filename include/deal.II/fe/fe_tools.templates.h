@@ -3341,46 +3341,72 @@ namespace FETools
               break;
 
             case 3:
-              {
-                // Line orientations are not consistent between faces of some
-                // reference cells (such as tetrahedra): e.g., a tet's first
-                // line is (0, 1) on face 0 and (1, 0) on face 1. Hence we have
-                // to determine the relative line orientation to determine how
-                // to index dofs along lines.
-                //
-                // face_to_cell_line_orientation() may only be called with
-                // canonical (face, line) pairs. Extract that information and
-                // then also the new canonical face_line_index.
-                const auto cell_line_index =
-                  reference_cell.face_to_cell_lines(face_no,
-                                                    face_line,
-                                                    combined_orientation);
-                const auto [canonical_face, canonical_line] =
-                  reference_cell.standard_line_to_face_and_line_index(
-                    cell_line_index);
-                // Here we don't take into account what the actual orientation
-                // of the line is: that's usually handled inside, e.g.,
-                // face->get_dof_indices().
-                const auto face_line_orientation =
-                  reference_cell.face_to_cell_line_orientation(
-                    canonical_line,
-                    canonical_face,
-                    combined_orientation,
-                    /*combined_line_orientation =*/
-                    numbers::default_geometric_orientation);
-
-                if (face_line_orientation ==
-                    numbers::default_geometric_orientation)
-                  adjusted_dof_index_on_line = dof_index_on_line;
-                else
-                  {
-                    Assert(face_line_orientation ==
-                             numbers::reverse_line_orientation,
-                           ExcInternalError());
+              if (reference_cell == ReferenceCells::Wedge ||
+                  reference_cell == ReferenceCells::Pyramid)
+                {
+                  // Wedges and pyramids have faces of different shapes, so
+                  // the orientation of this face cannot be applied to the
+                  // canonical face of the line used below. Instead, compare
+                  // the cell vertex of the first vertex of the line (in the
+                  // face's own numbering) with the first vertex of the line
+                  // of the cell.
+                  const ReferenceCell<dim - 1> face_reference_cell =
+                    reference_cell.face_reference_cell(face_no);
+                  const unsigned int first_face_vertex =
+                    face_reference_cell.line_to_cell_vertices(face_line, 0);
+                  const unsigned int cell_line =
+                    reference_cell.face_to_cell_lines(face_no,
+                                                      face_line,
+                                                      combined_orientation);
+                  if (reference_cell.face_to_cell_vertices(
+                        face_no, first_face_vertex, combined_orientation) ==
+                      reference_cell.line_to_cell_vertices(cell_line, 0))
+                    adjusted_dof_index_on_line = dof_index_on_line;
+                  else
                     adjusted_dof_index_on_line =
                       fe.n_dofs_per_line() - dof_index_on_line - 1;
-                  }
-              }
+                }
+              else
+                {
+                  // Line orientations are not consistent between faces of some
+                  // reference cells (such as tetrahedra): e.g., a tet's first
+                  // line is (0, 1) on face 0 and (1, 0) on face 1. Hence we
+                  // have to determine the relative line orientation to
+                  // determine how to index dofs along lines.
+                  //
+                  // face_to_cell_line_orientation() may only be called with
+                  // canonical (face, line) pairs. Extract that information and
+                  // then also the new canonical face_line_index.
+                  const auto cell_line_index =
+                    reference_cell.face_to_cell_lines(face_no,
+                                                      face_line,
+                                                      combined_orientation);
+                  const auto [canonical_face, canonical_line] =
+                    reference_cell.standard_line_to_face_and_line_index(
+                      cell_line_index);
+                  // Here we don't take into account what the actual orientation
+                  // of the line is: that's usually handled inside, e.g.,
+                  // face->get_dof_indices().
+                  const auto face_line_orientation =
+                    reference_cell.face_to_cell_line_orientation(
+                      canonical_line,
+                      canonical_face,
+                      combined_orientation,
+                      /*combined_line_orientation =*/
+                      numbers::default_geometric_orientation);
+
+                  if (face_line_orientation ==
+                      numbers::default_geometric_orientation)
+                    adjusted_dof_index_on_line = dof_index_on_line;
+                  else
+                    {
+                      Assert(face_line_orientation ==
+                               numbers::reverse_line_orientation,
+                             ExcInternalError());
+                      adjusted_dof_index_on_line =
+                        fe.n_dofs_per_line() - dof_index_on_line - 1;
+                    }
+                }
               break;
 
             default:
@@ -3403,13 +3429,16 @@ namespace FETools
         const unsigned int index =
           face_dof_index - fe.get_first_face_quad_index(face_no);
 
-        // Rotating DoFs defined on quadrilateral or triangular faces may
-        // require additional information about how those elements distribute
-        // DoFs on their faces: no elements actually support this yet
-        Assert((fe.n_dofs_per_quad(face_no) <= 1) ||
-                 combined_orientation == numbers::default_geometric_orientation,
-               ExcNotImplemented());
-        return fe.get_first_quad_index(face_no) + index;
+        if (fe.n_dofs_per_quad(face_no) <= 1 ||
+            combined_orientation == numbers::default_geometric_orientation)
+          return fe.get_first_quad_index(face_no) + index;
+
+        // With several DoFs inside the face, permute them according to the
+        // orientation of the face, see
+        // FiniteElement::adjust_quad_dof_index_for_face_orientation().
+        return fe.get_first_quad_index(face_no) +
+               fe.adjust_quad_dof_index_for_face_orientation(
+                 index, face_no, combined_orientation);
       }
   }
 } // namespace FETools
