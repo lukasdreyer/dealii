@@ -1,0 +1,11 @@
+
+DEAL::FE_PyramidP<3>(2) face 0: 9 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_PyramidP<3>(2) face 1: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_PyramidP<3>(2) face 2: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_PyramidP<3>(2) face 3: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_PyramidP<3>(2) face 4: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_WedgeP<3>(2) face 0: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_WedgeP<3>(2) face 1: 4 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_WedgeP<3>(2) face 2: 9 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_WedgeP<3>(2) face 3: 9 points, errors 0.00000 0.00000 0.00000
+DEAL::FE_WedgeP<3>(2) face 4: 9 points, errors 0.00000 0.00000 0.00000
