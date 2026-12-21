@@ -165,9 +165,16 @@ ScalarPolynomialsVandermondeBase<dim>::evaluate(
   std::vector<Tensor<3, dim>> &third_derivatives,
   std::vector<Tensor<4, dim>> &fourth_derivatives) const
 {
-  (void)grad_grads;
-  (void)third_derivatives;
-  (void)fourth_derivatives;
+  Assert(values.size() == this->n() || values.empty(),
+         ExcDimensionMismatch2(values.size(), this->n(), 0));
+  Assert(grads.size() == this->n() || grads.empty(),
+         ExcDimensionMismatch2(grads.size(), this->n(), 0));
+  Assert(grad_grads.size() == this->n() || grad_grads.empty(),
+         ExcDimensionMismatch2(grad_grads.size(), this->n(), 0));
+  Assert(third_derivatives.size() == this->n() || third_derivatives.empty(),
+         ExcDimensionMismatch2(third_derivatives.size(), this->n(), 0));
+  Assert(fourth_derivatives.size() == this->n() || fourth_derivatives.empty(),
+         ExcDimensionMismatch2(fourth_derivatives.size(), this->n(), 0));
 
   if (values.size() == this->n())
     for (unsigned int i = 0; i < this->n(); ++i)
@@ -176,6 +183,20 @@ ScalarPolynomialsVandermondeBase<dim>::evaluate(
   if (grads.size() == this->n())
     for (unsigned int i = 0; i < this->n(); ++i)
       grads[i] = compute_grad(i, unit_point);
+
+  // the derivative functions of derived classes throw an exception if they
+  // are not implemented, instead of silently leaving the output unchanged
+  if (grad_grads.size() == this->n())
+    for (unsigned int i = 0; i < this->n(); ++i)
+      grad_grads[i] = this->compute_grad_grad(i, unit_point);
+
+  if (third_derivatives.size() == this->n())
+    for (unsigned int i = 0; i < this->n(); ++i)
+      third_derivatives[i] = this->compute_3rd_derivative(i, unit_point);
+
+  if (fourth_derivatives.size() == this->n())
+    for (unsigned int i = 0; i < this->n(); ++i)
+      fourth_derivatives[i] = this->compute_4th_derivative(i, unit_point);
 }
 
 
