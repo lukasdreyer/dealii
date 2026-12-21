@@ -3230,20 +3230,6 @@ namespace parallel
               // unpacking of stored or transferred data.
               update_cell_relations();
 
-              for (auto &cell : this->active_cell_iterators())
-                {
-                  if (cell->is_locally_owned())
-                    cell->set_material_id(0);
-                  else if (cell->is_ghost())
-                    cell->set_material_id(1);
-                  else if (cell->is_artificial())
-                    cell->set_material_id(2);
-                  else
-                    DEAL_II_ASSERT_UNREACHABLE();
-                }
-
-
-
             }
 
 
