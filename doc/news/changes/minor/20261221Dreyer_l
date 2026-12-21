@@ -1,0 +1,6 @@
+Fixed: FEInterfaceValues::reinit() for boundary faces now sets
+FEInterfaceValues::n_quadrature_points to the number of quadrature points of
+the face. Before, it kept the value of the previous face, which is wrong if
+the faces use quadrature rules with different numbers of points.
+<br>
+(Lukas Dreyer, 2026/12/21)
