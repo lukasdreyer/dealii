@@ -1,0 +1,16 @@
+
+DEAL:0::locally owned: 0_0:
+DEAL:0::cell 1_1:0 behind a subface: ghost
+DEAL:0::cell 1_1:1 behind a subface: ghost
+DEAL:0::cell 1_1:2 behind a subface: ghost
+DEAL:0::cell 1_1:4 behind a subface: ghost
+
+DEAL:1::locally owned: 1_1:0
+DEAL:1::locally owned: 1_1:1
+DEAL:1::locally owned: 1_1:2
+DEAL:1::locally owned: 1_1:3
+DEAL:1::locally owned: 1_1:4
+DEAL:1::locally owned: 1_1:5
+DEAL:1::locally owned: 1_1:6
+DEAL:1::locally owned: 1_1:7
+
