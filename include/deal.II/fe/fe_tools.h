@@ -989,6 +989,28 @@ namespace FETools
                      const types::geometric_orientation  combined_orientation);
 
   /**
+   * Return the number of the face of @p fe that has the same shape as the
+   * face @p face_no of @p reference_cell: @p face_no itself if that face of
+   * @p fe has this shape, otherwise the first face of @p fe with this shape.
+   *
+   * This is the face of a neighboring element that corresponds to face
+   * @p face_no of a cell at an interface between cells of different types
+   * (e.g., a hexahedron and a wedge), where the two faces generally have
+   * different numbers. Interpolation functions such as
+   * FiniteElement::get_face_interpolation_matrix() use it to find the DoFs
+   * of the source element on the common face.
+   *
+   * @note This function only uses the shape of the faces: it assumes that the
+   * DoFs and support points of @p fe on a face only depend on the shape of the
+   * face, as is the case for all Lagrange elements of the library.
+   */
+  template <int dim, int spacedim>
+  unsigned int
+  face_with_same_shape(const FiniteElement<dim, spacedim> &fe,
+                       const ReferenceCell<dim>           &reference_cell,
+                       const unsigned int                  face_no);
+
+  /**
    * A namespace that contains functions that help setting up internal
    * data structures when implementing FiniteElement which are build
    * from simpler ("base") elements, for example FESystem. The things

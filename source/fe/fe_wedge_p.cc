@@ -206,6 +206,147 @@ FE_WedgePoly<dim, spacedim>::face_to_cell_index(
 }
 
 
+namespace
+{
+  /**
+   * Evaluate the shape functions of @p fe that belong to its face @p face_no
+   * at the @p points, which are the support points of the DoFs of another
+   * element on that face (or a child of it), mapped to the reference cell of
+   * @p fe.
+   */
+  template <int dim, int spacedim>
+  void
+  interpolate_wedge_face_shape_functions(
+    const FiniteElement<dim, spacedim> &fe,
+    const unsigned int                  face_no,
+    const std::vector<Point<dim>>      &points,
+    FullMatrix<double>                 &interpolation_matrix)
+  {
+    AssertDimension(interpolation_matrix.m(), points.size());
+    AssertDimension(interpolation_matrix.n(), fe.n_dofs_per_face(face_no));
+
+    const double eps = 2e-13 * fe.degree * (dim - 1);
+
+    for (unsigned int i = 0; i < points.size(); ++i)
+      for (unsigned int j = 0; j < fe.n_dofs_per_face(face_no); ++j)
+        {
+          double matrix_entry =
+            fe.shape_value(fe.face_to_cell_index(j, face_no), points[i]);
+
+          // Correct the interpolated value. I.e. if it is close to 1 or
+          // 0, make it exactly 1 or 0. Unfortunately, this is required to
+          // avoid problems with higher order elements.
+          if (std::fabs(matrix_entry - 1.0) < eps)
+            matrix_entry = 1.0;
+          if (std::fabs(matrix_entry) < eps)
+            matrix_entry = 0.0;
+
+          interpolation_matrix(i, j) = matrix_entry;
+        }
+
+    if constexpr (running_in_debug_mode())
+      {
+        // the shape functions of the face add up to one on the face
+        for (unsigned int i = 0; i < points.size(); ++i)
+          {
+            double sum = 0.;
+            for (unsigned int j = 0; j < fe.n_dofs_per_face(face_no); ++j)
+              sum += interpolation_matrix(i, j);
+
+            Assert(std::fabs(sum - 1) < eps, ExcInternalError());
+          }
+      }
+  }
+} // namespace
+
+
+
+template <int dim, int spacedim>
+void
+FE_WedgePoly<dim, spacedim>::get_face_interpolation_matrix(
+  const FiniteElement<dim, spacedim> &source_fe,
+  FullMatrix<double>                 &interpolation_matrix,
+  const unsigned int                  face_no) const
+{
+  if (dynamic_cast<const FE_Nothing<dim, spacedim> *>(&source_fe) != nullptr)
+    // nothing to do here, the FE_Nothing has no degrees of freedom anyway
+    return;
+
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(source_fe, this->reference_cell(), face_no);
+
+  AssertDimension(interpolation_matrix.m(),
+                  source_fe.n_dofs_per_face(source_face_no));
+  AssertDimension(interpolation_matrix.n(), this->n_dofs_per_face(face_no));
+  AssertThrow(
+    source_fe.n_components() == 1 &&
+      source_fe.has_face_support_points(source_face_no),
+    (typename FiniteElement<dim, spacedim>::ExcInterpolationNotImplemented()));
+
+  const Quadrature<dim - 1> source_face_support_points(
+    source_fe.get_unit_face_support_points(source_face_no));
+  interpolate_wedge_face_shape_functions(
+    *this,
+    face_no,
+    QProjector<dim>::project_to_face(this->reference_cell(),
+                                     source_face_support_points,
+                                     face_no,
+                                     numbers::default_geometric_orientation)
+      .get_points(),
+    interpolation_matrix);
+}
+
+
+
+template <int dim, int spacedim>
+void
+FE_WedgePoly<dim, spacedim>::get_subface_interpolation_matrix(
+  const FiniteElement<dim, spacedim> &source_fe,
+  const unsigned int                  subface,
+  FullMatrix<double>                 &interpolation_matrix,
+  const unsigned int                  face_no) const
+{
+  if (dynamic_cast<const FE_Nothing<dim, spacedim> *>(&source_fe) != nullptr)
+    // nothing to do here, the FE_Nothing has no degrees of freedom anyway
+    return;
+
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(source_fe, this->reference_cell(), face_no);
+
+  AssertDimension(interpolation_matrix.m(),
+                  source_fe.n_dofs_per_face(source_face_no));
+  AssertDimension(interpolation_matrix.n(), this->n_dofs_per_face(face_no));
+  AssertThrow(
+    source_fe.n_components() == 1 &&
+      source_fe.has_face_support_points(source_face_no),
+    (typename FiniteElement<dim, spacedim>::ExcInterpolationNotImplemented()));
+
+  const Quadrature<dim - 1> source_face_support_points(
+    source_fe.get_unit_face_support_points(source_face_no));
+  interpolate_wedge_face_shape_functions(
+    *this,
+    face_no,
+    QProjector<dim>::project_to_subface(
+      this->reference_cell(),
+      source_face_support_points,
+      face_no,
+      subface,
+      numbers::default_geometric_orientation,
+      RefinementCase<dim - 1>::isotropic_refinement)
+      .get_points(),
+    interpolation_matrix);
+}
+
+
+
+template <int dim, int spacedim>
+bool
+FE_WedgePoly<dim, spacedim>::hp_constraints_are_implemented() const
+{
+  return true;
+}
+
+
 template <int dim, int spacedim>
 FE_WedgeP<dim, spacedim>::FE_WedgeP(const unsigned int degree)
   : FE_WedgePoly<dim, spacedim>(degree,

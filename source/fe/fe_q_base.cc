@@ -618,15 +618,23 @@ FE_Q_Base<dim, spacedim>::get_subface_interpolation_matrix(
   FullMatrix<double>                 &interpolation_matrix,
   const unsigned int                  face_no) const
 {
-  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(face_no),
+  // the face of the source element with the shape of our faces: the face
+  // numbers of the two elements differ at an interface between different
+  // reference cells (e.g., a hexahedron and a wedge)
+  const unsigned int source_face_no =
+    dynamic_cast<const FE_Nothing<dim> *>(&source_fe) != nullptr ?
+      face_no :
+      FETools::face_with_same_shape(source_fe, this->reference_cell(), face_no);
+
+  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(source_face_no),
          ExcDimensionMismatch(interpolation_matrix.m(),
-                              source_fe.n_dofs_per_face(face_no)));
+                              source_fe.n_dofs_per_face(source_face_no)));
 
   Assert(source_fe.n_components() == this->n_components(),
          ExcDimensionMismatch(source_fe.n_components(), this->n_components()));
 
-  if ((source_fe.has_face_support_points(face_no)) &&
-      (source_fe.n_dofs_per_face(face_no) > 0))
+  if ((source_fe.has_face_support_points(source_face_no)) &&
+      (source_fe.n_dofs_per_face(source_face_no) > 0))
     {
       // have this test in here since a table of size 2x0 reports its size as
       // 0x0
@@ -640,13 +648,14 @@ FE_Q_Base<dim, spacedim>::get_subface_interpolation_matrix(
       // produced in that case might lead to problems in the hp-procedures,
       // which use this method.
       Assert(
-        this->n_dofs_per_face(face_no) <= source_fe.n_dofs_per_face(face_no),
+        this->n_dofs_per_face(face_no) <=
+          source_fe.n_dofs_per_face(source_face_no),
         (typename FiniteElement<dim,
                                 spacedim>::ExcInterpolationNotImplemented()));
 
       // generate a point on this cell and evaluate the shape functions there
       const Quadrature<dim - 1> quad_face_support(
-        source_fe.get_unit_face_support_points(face_no));
+        source_fe.get_unit_face_support_points(source_face_no));
 
       // Rule of thumb for FP accuracy, that can be expected for a given
       // polynomial degree.  This value is used to cut off values close to
@@ -672,7 +681,8 @@ FE_Q_Base<dim, spacedim>::get_subface_interpolation_matrix(
             subface,
             numbers::default_geometric_orientation,
             RefinementCase<dim - 1>::isotropic_refinement);
-      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(face_no); ++i)
+      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(source_face_no);
+           ++i)
         {
           const Point<dim> &p = subface_quadrature.point(i);
 
@@ -697,7 +707,9 @@ FE_Q_Base<dim, spacedim>::get_subface_interpolation_matrix(
         {
           // make sure that the row sum of each of the matrices is 1 at this
           // point. this must be so since the shape functions sum up to 1
-          for (unsigned int j = 0; j < source_fe.n_dofs_per_face(face_no); ++j)
+          for (unsigned int j = 0;
+               j < source_fe.n_dofs_per_face(source_face_no);
+               ++j)
             {
               double sum = 0.;
 

@@ -3441,6 +3441,33 @@ namespace FETools
                  index, face_no, combined_orientation);
       }
   }
+
+
+
+  template <int dim, int spacedim>
+  unsigned int
+  face_with_same_shape(const FiniteElement<dim, spacedim> &fe,
+                       const ReferenceCell<dim>           &reference_cell,
+                       const unsigned int                  face_no)
+  {
+    AssertIndexRange(face_no, reference_cell.n_faces());
+
+    const auto face_reference_cell =
+      reference_cell.face_reference_cell(face_no);
+    if (face_no < fe.reference_cell().n_faces() &&
+        fe.reference_cell().face_reference_cell(face_no) == face_reference_cell)
+      return face_no;
+
+    for (const unsigned int f : fe.reference_cell().face_indices())
+      if (fe.reference_cell().face_reference_cell(f) == face_reference_cell)
+        return f;
+
+    Assert(false,
+           ExcMessage("The element " + fe.get_name() +
+                      " has no face of the shape " +
+                      face_reference_cell.to_string() + "."));
+    return numbers::invalid_unsigned_int;
+  }
 } // namespace FETools
 
 

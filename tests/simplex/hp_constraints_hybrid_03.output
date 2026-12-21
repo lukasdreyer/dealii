@@ -1,0 +1,11 @@
+
+DEAL:hex+wedge::degree 1, refined: 40 cells, 72 DoFs, 16 constraints, 156 faces, continuous: yes
+DEAL:wedge+tet::degree 1, refined: 109 cells, 85 DoFs, 43 constraints, 360 faces, continuous: yes
+DEAL:hex+wedge::degree 2, refined: 40 cells, 396 DoFs, 72 constraints, 156 faces, continuous: yes
+DEAL:wedge+tet::degree 2, refined: 109 cells, 463 DoFs, 198 constraints, 360 faces, continuous: yes
+DEAL:pyramid mesh 0::degree 1, refined: 192 cells, 139 DoFs, 94 constraints, 792 faces, continuous: yes
+DEAL:pyramid mesh 1::degree 1, refined: 114 cells, 108 DoFs, 58 constraints, 478 faces, continuous: yes
+DEAL:pyramid mesh 2::degree 1, refined: 192 cells, 119 DoFs, 78 constraints, 706 faces, continuous: yes
+DEAL:pyramid mesh 0::degree 2, refined: 192 cells, 835 DoFs, 474 constraints, 792 faces, continuous: yes
+DEAL:pyramid mesh 1::degree 2, refined: 114 cells, 643 DoFs, 282 constraints, 478 faces, continuous: yes
+DEAL:pyramid mesh 2::degree 2, refined: 192 cells, 679 DoFs, 372 constraints, 706 faces, continuous: yes

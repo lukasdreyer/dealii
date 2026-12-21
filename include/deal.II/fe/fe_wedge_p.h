@@ -57,6 +57,38 @@ public:
                      const unsigned int                 face,
                      const types::geometric_orientation combined_orientation =
                        numbers::default_geometric_orientation) const override;
+
+  /**
+   * @copydoc dealii::FiniteElement::get_face_interpolation_matrix()
+   *
+   * The source element may be defined on another reference cell: its DoFs
+   * are taken from its face of the same shape as face @p face_no of this
+   * element, see FETools::face_with_same_shape(). The source element needs
+   * face support points.
+   */
+  virtual void
+  get_face_interpolation_matrix(const FiniteElement<dim, spacedim> &source_fe,
+                                FullMatrix<double> &interpolation_matrix,
+                                const unsigned int  face_no) const override;
+
+  /**
+   * @copydoc dealii::FiniteElement::get_subface_interpolation_matrix()
+   *
+   * As get_face_interpolation_matrix(), the source element may be defined on
+   * another reference cell.
+   */
+  virtual void
+  get_subface_interpolation_matrix(
+    const FiniteElement<dim, spacedim> &source_fe,
+    const unsigned int                  subface,
+    FullMatrix<double>                 &interpolation_matrix,
+    const unsigned int                  face_no) const override;
+
+  /**
+   * @copydoc dealii::FiniteElement::hp_constraints_are_implemented()
+   */
+  virtual bool
+  hp_constraints_are_implemented() const override;
 };
 
 /**

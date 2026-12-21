@@ -613,17 +613,31 @@ FE_SimplexPoly<dim, spacedim>::get_face_interpolation_matrix(
   FullMatrix<double>                 &interpolation_matrix,
   const unsigned int                  face_no) const
 {
-  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(face_no),
+  if (dynamic_cast<const FE_Nothing<dim> *>(&source_fe) != nullptr)
+    // nothing to do here, the FE_Nothing has no degrees of freedom anyway
+    return;
+
+  // the face of the source element with the shape of our face: the face
+  // numbers of the two elements differ at an interface between different
+  // reference cells (e.g., a tetrahedron and a wedge)
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(source_fe, this->reference_cell(), face_no);
+
+  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(source_face_no),
          ExcDimensionMismatch(interpolation_matrix.m(),
-                              source_fe.n_dofs_per_face(face_no)));
+                              source_fe.n_dofs_per_face(source_face_no)));
 
   // see if source is a P or Q element
   if ((dynamic_cast<const FE_SimplexPoly<dim, spacedim> *>(&source_fe) !=
        nullptr) ||
-      (dynamic_cast<const FE_Q_Base<dim, spacedim> *>(&source_fe) != nullptr))
+      (dynamic_cast<const FE_Q_Base<dim, spacedim> *>(&source_fe) != nullptr) ||
+      (dynamic_cast<const FE_WedgePoly<dim, spacedim> *>(&source_fe) !=
+       nullptr) ||
+      (dynamic_cast<const FE_PyramidPoly<dim, spacedim> *>(&source_fe) !=
+       nullptr))
     {
       const Quadrature<dim - 1> quad_face_support(
-        source_fe.get_unit_face_support_points(face_no));
+        source_fe.get_unit_face_support_points(source_face_no));
 
       const double eps = 2e-13 * this->degree * (dim - 1);
 
@@ -634,11 +648,12 @@ FE_SimplexPoly<dim, spacedim>::get_face_interpolation_matrix(
                                          numbers::default_geometric_orientation)
           .get_points();
 
-      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(face_no); ++i)
+      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(source_face_no);
+           ++i)
         for (unsigned int j = 0; j < this->n_dofs_per_face(face_no); ++j)
           {
             double matrix_entry =
-              this->shape_value(this->face_to_cell_index(j, 0),
+              this->shape_value(this->face_to_cell_index(j, face_no),
                                 face_quadrature_points[i]);
 
             // Correct the interpolated value. I.e. if it is close to 1 or
@@ -654,7 +669,9 @@ FE_SimplexPoly<dim, spacedim>::get_face_interpolation_matrix(
 
       if constexpr (running_in_debug_mode())
         {
-          for (unsigned int j = 0; j < source_fe.n_dofs_per_face(face_no); ++j)
+          for (unsigned int j = 0;
+               j < source_fe.n_dofs_per_face(source_face_no);
+               ++j)
             {
               double sum = 0.;
 
@@ -664,10 +681,6 @@ FE_SimplexPoly<dim, spacedim>::get_face_interpolation_matrix(
               Assert(std::fabs(sum - 1) < eps, ExcInternalError());
             }
         }
-    }
-  else if (dynamic_cast<const FE_Nothing<dim> *>(&source_fe) != nullptr)
-    {
-      // nothing to do here, the FE_Nothing has no degrees of freedom anyway
     }
   else
     AssertThrow(
@@ -686,17 +699,31 @@ FE_SimplexPoly<dim, spacedim>::get_subface_interpolation_matrix(
   FullMatrix<double>                 &interpolation_matrix,
   const unsigned int                  face_no) const
 {
-  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(face_no),
+  if (dynamic_cast<const FE_Nothing<dim> *>(&source_fe) != nullptr)
+    // nothing to do here, the FE_Nothing has no degrees of freedom anyway
+    return;
+
+  // the face of the source element with the shape of our face: the face
+  // numbers of the two elements differ at an interface between different
+  // reference cells (e.g., a tetrahedron and a wedge)
+  const unsigned int source_face_no =
+    FETools::face_with_same_shape(source_fe, this->reference_cell(), face_no);
+
+  Assert(interpolation_matrix.m() == source_fe.n_dofs_per_face(source_face_no),
          ExcDimensionMismatch(interpolation_matrix.m(),
-                              source_fe.n_dofs_per_face(face_no)));
+                              source_fe.n_dofs_per_face(source_face_no)));
 
   // see if source is a P or Q element
   if ((dynamic_cast<const FE_SimplexPoly<dim, spacedim> *>(&source_fe) !=
        nullptr) ||
-      (dynamic_cast<const FE_Q_Base<dim, spacedim> *>(&source_fe) != nullptr))
+      (dynamic_cast<const FE_Q_Base<dim, spacedim> *>(&source_fe) != nullptr) ||
+      (dynamic_cast<const FE_WedgePoly<dim, spacedim> *>(&source_fe) !=
+       nullptr) ||
+      (dynamic_cast<const FE_PyramidPoly<dim, spacedim> *>(&source_fe) !=
+       nullptr))
     {
       const Quadrature<dim - 1> quad_face_support(
-        source_fe.get_unit_face_support_points(face_no));
+        source_fe.get_unit_face_support_points(source_face_no));
 
       const double eps = 2e-13 * this->degree * (dim - 1);
 
@@ -709,11 +736,12 @@ FE_SimplexPoly<dim, spacedim>::get_subface_interpolation_matrix(
           numbers::default_geometric_orientation,
           RefinementCase<dim - 1>::isotropic_refinement);
 
-      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(face_no); ++i)
+      for (unsigned int i = 0; i < source_fe.n_dofs_per_face(source_face_no);
+           ++i)
         for (unsigned int j = 0; j < this->n_dofs_per_face(face_no); ++j)
           {
             double matrix_entry =
-              this->shape_value(this->face_to_cell_index(j, 0),
+              this->shape_value(this->face_to_cell_index(j, face_no),
                                 subface_quadrature.point(i));
 
             // Correct the interpolated value. I.e. if it is close to 1 or
@@ -729,7 +757,9 @@ FE_SimplexPoly<dim, spacedim>::get_subface_interpolation_matrix(
 
       if constexpr (running_in_debug_mode())
         {
-          for (unsigned int j = 0; j < source_fe.n_dofs_per_face(face_no); ++j)
+          for (unsigned int j = 0;
+               j < source_fe.n_dofs_per_face(source_face_no);
+               ++j)
             {
               double sum = 0.;
 
@@ -739,10 +769,6 @@ FE_SimplexPoly<dim, spacedim>::get_subface_interpolation_matrix(
               Assert(std::fabs(sum - 1) < eps, ExcInternalError());
             }
         }
-    }
-  else if (dynamic_cast<const FE_Nothing<dim> *>(&source_fe) != nullptr)
-    {
-      // nothing to do here, the FE_Nothing has no degrees of freedom anyway
     }
   else
     AssertThrow(
