@@ -6863,9 +6863,17 @@ namespace internal
                 {
                   case ReferenceCells::Triangle:
                     for (unsigned int l = 0; l < 3; ++l)
-                      new_lines[l] =
-                        triangulation.faces->lines
-                          .template next_free_single_object<1>(triangulation);
+                      {
+                        new_lines[l] =
+                          triangulation.faces->lines
+                            .template next_free_single_object<1>(triangulation);
+                        AssertIsNotUsed(new_lines[l]);
+                        // Mark the line as used right away: once the forward
+                        // search for single slots is exhausted, the backward
+                        // search starts at the end again and would return the
+                        // same slot for the next line.
+                        new_lines[l]->set_used_flag();
+                      }
                     break;
 
                   case ReferenceCells::Quadrilateral:
@@ -6876,17 +6884,13 @@ namespace internal
                             .template next_free_pair_object<1>(triangulation);
                         new_lines[2 * l]     = next_unused_line;
                         new_lines[2 * l + 1] = ++next_unused_line;
+                        AssertIsNotUsed(new_lines[2 * l]);
+                        AssertIsNotUsed(new_lines[2 * l + 1]);
                       }
                     break;
 
                   default:
                     DEAL_II_NOT_IMPLEMENTED();
-                }
-
-              if constexpr (running_in_debug_mode())
-                {
-                  for (const unsigned int line : face->line_indices())
-                    AssertIsNotUsed(new_lines[line]);
                 }
 
               // 2) Create new face (properties are set below).
