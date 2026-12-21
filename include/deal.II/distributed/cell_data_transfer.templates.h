@@ -18,7 +18,7 @@
 
 #include <deal.II/distributed/cell_data_transfer.h>
 
-#ifdef DEAL_II_WITH_P4EST
+#if defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
 
 #  include <deal.II/lac/block_vector.h>
 #  include <deal.II/lac/la_parallel_block_vector.h>
@@ -30,11 +30,11 @@
 #  include <deal.II/lac/trilinos_vector.h>
 #  include <deal.II/lac/vector.h>
 
-#endif /* DEAL_II_WITH_P4EST */
+#endif /* DEAL_II_WITH_P4EST || DEAL_II_WITH_T8CODE */
 
 DEAL_II_NAMESPACE_OPEN
 
-#ifdef DEAL_II_WITH_P4EST
+#if defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
 namespace parallel
 {
   namespace distributed
@@ -351,7 +351,7 @@ namespace parallel
   } // namespace distributed
 } // namespace parallel
 
-#endif /* DEAL_II_WITH_P4EST */
+#endif /* DEAL_II_WITH_P4EST || DEAL_II_WITH_T8CODE */
 
 DEAL_II_NAMESPACE_CLOSE
 

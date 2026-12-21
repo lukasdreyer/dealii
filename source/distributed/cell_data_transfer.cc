@@ -15,8 +15,8 @@
 DEAL_II_NAMESPACE_OPEN
 
 // explicit instantiations
-#ifdef DEAL_II_WITH_P4EST
+#if defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
 #  include "distributed/cell_data_transfer.inst"
-#endif /* DEAL_II_WITH_P4EST */
+#endif /* DEAL_II_WITH_P4EST || DEAL_II_WITH_T8CODE */
 
 DEAL_II_NAMESPACE_CLOSE

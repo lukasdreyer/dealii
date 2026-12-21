@@ -42,7 +42,7 @@ namespace parallel
     template <int dim, int spacedim = dim>
     using DefaultTriangulationImpl = dealii::Triangulation<dim, spacedim>;
 
-#elif defined(DEAL_II_WITH_P4EST)
+#elif defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
 
     /**
      * Wrap the shared triangulation with the constructor interface used by
@@ -165,7 +165,7 @@ namespace parallel
     const bool check_for_distorted_cells)
 #if !defined(DEAL_II_WITH_MPI)
     : Base(smooth_grid, check_for_distorted_cells)
-#elif defined(DEAL_II_WITH_P4EST)
+#elif defined(DEAL_II_WITH_P4EST) || defined(DEAL_II_WITH_T8CODE)
     : Base(mpi_communicator, smooth_grid, []() {
       if constexpr (dim == 1)
         return true;
